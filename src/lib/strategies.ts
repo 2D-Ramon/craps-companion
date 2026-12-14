@@ -1,4 +1,5 @@
 import type {
+  Box,
   BuiltinStrategyId,
   CustomStrategy,
   OpenBets,
@@ -6,7 +7,8 @@ import type {
   StrategyId,
   TableRules,
 } from "./types";
-import { emptyBets, settle } from "./payouts";
+import { emptyBets, oddsMultiple, settle } from "./payouts";
+import type { RollCall } from "./puck";
 import {
   afterRoll,
   describeCustom as describePlan,
@@ -14,9 +16,12 @@ import {
   seedFromPlan,
 } from "./strategyEngine";
 
+const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+
 export const STRATEGIES: BuiltinStrategyId[] = [
   "track",
   "pass-odds",
+  "three-point-molly",
   "place-68",
   "iron-cross",
   "dont-pass",
@@ -25,6 +30,7 @@ export const STRATEGIES: BuiltinStrategyId[] = [
 export const STRATEGY_LABEL: Record<BuiltinStrategyId, string> = {
   track: "Track only",
   "pass-odds": "Pass + odds",
+  "three-point-molly": "Three Point Molly",
   "place-68": "Place 6 & 8",
   "iron-cross": "Iron Cross",
   "dont-pass": "Don't Pass + odds",
@@ -33,6 +39,8 @@ export const STRATEGY_LABEL: Record<BuiltinStrategyId, string> = {
 export const STRATEGY_BLURB: Record<BuiltinStrategyId, string> = {
   track: "Log rolls and stats. No auto bets.",
   "pass-odds": "Pass line at table min, odds 3-4-5x when the point is on.",
+  "three-point-molly":
+    "Pass line plus two come bets, full odds on each. Keep three points working.",
   "place-68": "Place 6 and 8 (inside) and collect.",
   "iron-cross": "Place 5, 6, 8 plus a field bet. Covers everything but 7.",
   "dont-pass": "Don't Pass at table min, lay odds when the point is on.",
@@ -100,7 +108,65 @@ export function seedBets(
     b.field = min;
     return b;
   }
+  if (id === "three-point-molly") {
+    b.pass = min;
+    return b;
+  }
   return b;
+}
+
+function comePointCount(bets: OpenBets, min: number): number {
+  const unit = Math.max(1, min);
+  let n = 0;
+  for (const box of BOXES) {
+    const flat = bets.comeOn[box] ?? 0;
+    if (flat > 0) n += Math.max(1, Math.round(flat / unit));
+  }
+  return n;
+}
+
+/** After the roll pays, put Molly back to pass + two come points with full odds. */
+export function applyBuiltinStrategy(
+  id: StrategyId,
+  bets: OpenBets,
+  table: TableRules,
+  call: RollCall,
+): OpenBets {
+  if (id !== "three-point-molly") return bets;
+  const next: OpenBets = {
+    ...bets,
+    place: { ...bets.place },
+    buy: { ...(bets.buy ?? {}) },
+    lay: { ...(bets.lay ?? {}) },
+    come: bets.come ?? 0,
+    comeOn: { ...(bets.comeOn ?? {}) },
+    comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+  };
+  const min = table.min;
+  if (!next.pass) next.pass = min;
+
+  if (!call.puck.on) {
+    next.come = 0;
+    next.passOdds = 0;
+    next.comeOddsOn = {};
+    if (call.sevenOut) next.comeOn = {};
+    return next;
+  }
+
+  if (next.pass && !next.passOdds) {
+    next.passOdds = next.pass * oddsMultiple(call.puck.point, table);
+  }
+  for (const box of BOXES) {
+    const flat = next.comeOn[box] ?? 0;
+    if (!flat) {
+      delete next.comeOddsOn[box];
+      continue;
+    }
+    next.comeOddsOn[box] = flat * oddsMultiple(box, table);
+  }
+  if (comePointCount(next, min) >= 2) next.come = 0;
+  else if (!next.come) next.come = min;
+  return next;
 }
 
 export function reseedAfterSevenOut(
@@ -118,6 +184,9 @@ export function reseedAfterSevenOut(
   bets.dont = seed.dont;
   bets.passOdds = 0;
   bets.dontOdds = 0;
+  bets.come = seed.come ?? 0;
+  bets.comeOn = { ...(seed.comeOn ?? {}) };
+  bets.comeOddsOn = { ...(seed.comeOddsOn ?? {}) };
   return bets;
 }
 
@@ -152,9 +221,12 @@ export function simulateOnRolls(
       const stepped = afterRoll(custom, table, bets, before, call, full, hits);
       bets = stepped.bets;
       hits = stepped.hits;
-    } else if (call.sevenOut) {
-      shooter += 1;
-      bets = reseedAfterSevenOut(id, table, bets, custom);
+    } else {
+      bets = applyBuiltinStrategy(id, bets, table, call);
+      if (call.sevenOut) {
+        shooter += 1;
+        bets = reseedAfterSevenOut(id, table, bets, custom);
+      }
     }
     if (call.sevenOut) {
       shooter += 1;

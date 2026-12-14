@@ -30,6 +30,7 @@ export type TableRules = {
 export type BuiltinStrategyId =
   | "track"
   | "pass-odds"
+  | "three-point-molly"
   | "place-68"
   | "iron-cross"
   | "dont-pass";
@@ -120,6 +121,10 @@ export type OpenBets = {
   buy: Partial<Record<Box, number>>;
   lay: Partial<Record<Box, number>>;
   field: number;
+  /** Come bet still in the come area, not yet on a number. */
+  come: number;
+  comeOn: Partial<Record<Box, number>>;
+  comeOddsOn: Partial<Record<Box, number>>;
 };
 
 export type Session = {

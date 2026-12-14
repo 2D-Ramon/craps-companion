@@ -345,6 +345,9 @@ export function afterRoll(
     place: { ...bets.place },
     buy: { ...(bets.buy ?? {}) },
     lay: { ...(bets.lay ?? {}) },
+    come: bets.come ?? 0,
+    comeOn: { ...(bets.comeOn ?? {}) },
+    comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
   };
   const nextHits: HitMap = { ...hits };
   const box = roll.total as Box;

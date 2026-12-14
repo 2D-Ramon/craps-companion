@@ -1,5 +1,7 @@
 import type { Box, OpenBets, Puck, Roll, TableRules, Total } from "./types";
-import { applyRoll, type RollCall } from "./puck";
+import { applyRoll, isBox, type RollCall } from "./puck";
+
+const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 
 export function emptyBets(): OpenBets {
   return {
@@ -11,10 +13,13 @@ export function emptyBets(): OpenBets {
     buy: {},
     lay: {},
     field: 0,
+    come: 0,
+    comeOn: {},
+    comeOddsOn: {},
   };
 }
 
-function oddsMultiple(point: Box, table: TableRules): number {
+export function oddsMultiple(point: Box, table: TableRules): number {
   if (table.odds === "1x") return 1;
   if (table.odds === "10x") return 10;
   if (table.odds === "100x") return 100;
@@ -92,6 +97,43 @@ export function fieldPays(total: Total, amount: number, table: TableRules): numb
   return 0;
 }
 
+/** Come bets: flats always work. Odds win or lose only while the puck is on. */
+function resolveCome(
+  next: OpenBets,
+  come: number,
+  rollTotal: Total,
+  oddsWorking: boolean,
+): number {
+  let delta = 0;
+  if (rollTotal === 7) {
+    for (const n of BOXES) {
+      delta -= next.comeOn[n] ?? 0;
+      if (oddsWorking) delta -= next.comeOddsOn[n] ?? 0;
+    }
+    next.comeOn = {};
+    next.comeOddsOn = {};
+  } else if (isBox(rollTotal)) {
+    const flat = next.comeOn[rollTotal] ?? 0;
+    const odds = next.comeOddsOn[rollTotal] ?? 0;
+    if (flat) {
+      delta += flat;
+      if (oddsWorking && odds) delta += passOddsPays(rollTotal, odds);
+      delete next.comeOn[rollTotal];
+      delete next.comeOddsOn[rollTotal];
+    }
+  }
+
+  if (come) {
+    if (rollTotal === 7 || rollTotal === 11) delta += come;
+    else if (rollTotal === 2 || rollTotal === 3 || rollTotal === 12) delta -= come;
+    else if (isBox(rollTotal)) {
+      next.comeOn[rollTotal] = (next.comeOn[rollTotal] ?? 0) + come;
+    }
+  }
+  next.come = 0;
+  return delta;
+}
+
 export function settle(
   bets: OpenBets,
   puck: Puck,
@@ -109,7 +151,11 @@ export function settle(
     buy: { ...(bets.buy ?? {}) },
     lay: { ...(bets.lay ?? {}) },
     field: bets.field,
+    come: bets.come ?? 0,
+    comeOn: { ...(bets.comeOn ?? {}) },
+    comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
   };
+  const come = bets.come ?? 0;
 
   if (bets.field) {
     const win = fieldPays(roll.total, bets.field, table);
@@ -149,10 +195,12 @@ export function settle(
       if (bets.pass && !bets.passOdds) next.passOdds = bets.pass * mult;
       if (bets.dont && !bets.dontOdds) next.dontOdds = bets.dont * mult;
     }
+    delta += resolveCome(next, come, roll.total, false);
     return { bets: next, delta, call };
   }
 
   const point = puck.point;
+  delta += resolveCome(next, come, roll.total, true);
   if (call.pointMade) {
     delta += bets.pass;
     delta += passOddsPays(point, bets.passOdds);

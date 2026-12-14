@@ -23,6 +23,7 @@ import { asTotal } from "./dice";
 import { settle } from "./payouts";
 import { afterRoll, migrateCustom } from "./strategyEngine";
 import {
+  applyBuiltinStrategy,
   lookupCustom,
   reseedAfterSevenOut,
   seedBets,
@@ -134,6 +135,8 @@ function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Sessi
       const stepped = afterRoll(custom, base.table, bets, before, call, full, hits);
       bets = stepped.bets;
       hits = stepped.hits;
+    } else {
+      bets = applyBuiltinStrategy(base.strategyId, bets, base.table, call);
     }
     if (call.sevenOut) {
       shooter += 1;
@@ -266,6 +269,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const stepped = afterRoll(custom, s.table, bets, s.puck, call, full, hitCounts);
           bets = stepped.bets;
           hitCounts = stepped.hits;
+        } else {
+          bets = applyBuiltinStrategy(s.strategyId, bets, s.table, call);
         }
         if (call.sevenOut) {
           s.lastShooter = s.shooter;
