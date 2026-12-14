@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { DicePad } from "@/components/DicePad";
+import { StrategyFelt } from "@/components/StrategyFelt";
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { money } from "@/lib/format";
@@ -77,7 +78,7 @@ export function LiveTable() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="live-glance space-y-4">
       {goalBanner && (
         <button
           type="button"
@@ -139,36 +140,15 @@ export function LiveTable() {
         {strategyLabel(active.strategyId, customStrategies)}
       </p>
 
-      <div className="pit-card p-3">
-        <label className="flex items-center justify-between gap-2 text-sm">
-          <span className="font-semibold">Coach</span>
-          <button
-            type="button"
-            className={`h-8 px-3 rounded-md text-xs font-semibold ${
-              coachOn ? "pit-btn-gold" : "pit-btn"
-            }`}
-            onClick={() => {
-              const next = !coachOn;
-              setCoachOn(next);
-              try {
-                localStorage.setItem("craps.coach", next ? "1" : "0");
-              } catch {
-                /* ignore */
-              }
-            }}
-          >
-            {coachOn ? "On" : "Off"}
-          </button>
-        </label>
-        {coachOn && (
-          <p className="text-sm text-gold mt-2 leading-snug">
-            {coachLine(active, lookupCustom(active.strategyId, customStrategies))}
-          </p>
-        )}
-        {!coachOn && (
-          <p className="text-xs text-muted mt-1">Off until you want a “what’s on the table” line.</p>
-        )}
-      </div>
+      {active.strategyId !== "track" ? (
+        <StrategyFelt
+          bets={active.bets}
+          puck={active.puck}
+          rolls={active.rolls}
+          table={active.table}
+          custom={lookupCustom(active.strategyId, customStrategies)}
+        />
+      ) : null}
 
       <DicePad onPair={addPair} onTotal={addTotal} disabled={active.rolls.length >= 200} />
 
@@ -198,6 +178,37 @@ export function LiveTable() {
         >
           End
         </button>
+      </div>
+
+      <div className="pit-card p-3">
+        <label className="flex items-center justify-between gap-2 text-sm">
+          <span className="font-semibold">Coach</span>
+          <button
+            type="button"
+            className={`h-8 px-3 rounded-md text-xs font-semibold ${
+              coachOn ? "pit-btn-gold" : "pit-btn"
+            }`}
+            onClick={() => {
+              const next = !coachOn;
+              setCoachOn(next);
+              try {
+                localStorage.setItem("craps.coach", next ? "1" : "0");
+              } catch {
+                /* ignore */
+              }
+            }}
+          >
+            {coachOn ? "On" : "Off"}
+          </button>
+        </label>
+        {coachOn && (
+          <p className="text-sm text-gold mt-2 leading-snug">
+            {coachLine(active, lookupCustom(active.strategyId, customStrategies))}
+          </p>
+        )}
+        {!coachOn && (
+          <p className="text-xs text-muted mt-1">Off until you want a “what’s on the table” line.</p>
+        )}
       </div>
 
       {(active.winGoal || active.lossLimit) && (
@@ -299,7 +310,7 @@ function Stat({
   return (
     <div
       title={title}
-      className={`rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
+      className={`live-stat rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
     >
       <p className="text-[10px] uppercase tracking-widest text-muted">{label}</p>
       <p

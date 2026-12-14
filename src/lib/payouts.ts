@@ -117,18 +117,49 @@ export function fieldPays(total: Total, amount: number, table: TableRules): numb
   return 0;
 }
 
+/** What settle already did to one spot. Display only — money math does not read this. */
+export type SettleEffect = "paid" | "lost" | "moved" | "odds";
+
+export type SettleMark = {
+  spot: string;
+  effect: SettleEffect;
+  amount: number;
+  /** Come flat traveled here. Set when effect is "moved". */
+  to?: string;
+};
+
+function note(
+  marks: SettleMark[],
+  spot: string,
+  effect: SettleEffect,
+  amount: number,
+  to?: string,
+) {
+  if (!amount) return;
+  marks.push(to ? { spot, effect, amount, to } : { spot, effect, amount });
+}
+
 /** Come bets: flats always work. Odds win or lose only while the puck is on. */
 function resolveCome(
   next: OpenBets,
   come: number,
   rollTotal: Total,
   oddsWorking: boolean,
+  marks: SettleMark[],
 ): number {
   let delta = 0;
   if (rollTotal === 7) {
     for (const n of BOXES) {
-      delta -= next.comeOn[n] ?? 0;
-      if (oddsWorking) delta -= next.comeOddsOn[n] ?? 0;
+      const flat = next.comeOn[n] ?? 0;
+      const odds = next.comeOddsOn[n] ?? 0;
+      if (flat) {
+        delta -= flat;
+        note(marks, `comeOn:${n}`, "lost", flat);
+      }
+      if (oddsWorking && odds) {
+        delta -= odds;
+        note(marks, `comeOdds:${n}`, "lost", odds);
+      }
     }
     next.comeOn = {};
     next.comeOddsOn = {};
@@ -137,17 +168,26 @@ function resolveCome(
     const odds = next.comeOddsOn[rollTotal] ?? 0;
     if (flat) {
       delta += flat;
-      if (oddsWorking && odds) delta += passOddsPays(rollTotal, odds);
+      note(marks, `comeOn:${rollTotal}`, "paid", flat);
+      if (oddsWorking && odds) {
+        delta += passOddsPays(rollTotal, odds);
+        note(marks, `comeOdds:${rollTotal}`, "paid", odds);
+      }
       delete next.comeOn[rollTotal];
       delete next.comeOddsOn[rollTotal];
     }
   }
 
   if (come) {
-    if (rollTotal === 7 || rollTotal === 11) delta += come;
-    else if (rollTotal === 2 || rollTotal === 3 || rollTotal === 12) delta -= come;
-    else if (isBox(rollTotal)) {
+    if (rollTotal === 7 || rollTotal === 11) {
+      delta += come;
+      note(marks, "come", "paid", come);
+    } else if (rollTotal === 2 || rollTotal === 3 || rollTotal === 12) {
+      delta -= come;
+      note(marks, "come", "lost", come);
+    } else if (isBox(rollTotal)) {
       next.comeOn[rollTotal] = (next.comeOn[rollTotal] ?? 0) + come;
+      note(marks, "come", "moved", come, `comeOn:${rollTotal}`);
     }
   }
   next.come = 0;
@@ -159,9 +199,10 @@ export function settle(
   puck: Puck,
   roll: Roll,
   table: TableRules
-): { bets: OpenBets; delta: number; call: RollCall } {
+): { bets: OpenBets; delta: number; call: RollCall; marks: SettleMark[] } {
   const call = applyRoll(puck, roll.total);
   let delta = 0;
+  const marks: SettleMark[] = [];
   const next: OpenBets = {
     pass: bets.pass,
     passOdds: bets.passOdds,
@@ -179,9 +220,12 @@ export function settle(
 
   if (bets.field) {
     const win = fieldPays(roll.total, bets.field, table);
-    if (win) delta += win;
-    else if (roll.total === 5 || roll.total === 6 || roll.total === 7 || roll.total === 8) {
+    if (win) {
+      delta += win;
+      note(marks, "field", "paid", bets.field);
+    } else if (roll.total === 5 || roll.total === 6 || roll.total === 7 || roll.total === 8) {
       delta -= bets.field;
+      note(marks, "field", "lost", bets.field);
     }
   }
 
@@ -189,15 +233,20 @@ export function settle(
     if (call.natural) {
       delta += bets.pass;
       delta -= bets.dont;
+      note(marks, "pass", "paid", bets.pass);
+      note(marks, "dont", "lost", bets.dont);
       if (roll.total === 7) {
         for (const k of Object.keys(next.buy)) {
           const box = Number(k) as Box;
-          delta -= next.buy[box] ?? 0;
+          const amt = next.buy[box] ?? 0;
+          delta -= amt;
+          note(marks, `buy:${box}`, "lost", amt);
         }
         for (const k of Object.keys(next.lay)) {
           const box = Number(k) as Box;
           const amt = next.lay[box] ?? 0;
           if (amt) delta += layPays(box, amt);
+          note(marks, `lay:${box}`, "paid", amt);
         }
         next.buy = {};
         next.lay = {};
@@ -205,36 +254,56 @@ export function settle(
     } else if (call.craps) {
       if (roll.total === 12) {
         delta -= bets.pass;
+        note(marks, "pass", "lost", bets.pass);
       } else {
         delta -= bets.pass;
         delta += bets.dont;
+        note(marks, "pass", "lost", bets.pass);
+        note(marks, "dont", "paid", bets.dont);
       }
     } else if (call.puck.on) {
       const point = call.puck.point;
       const mult = oddsMultiple(point, table);
-      if (bets.pass && !bets.passOdds) next.passOdds = bets.pass * mult;
-      if (bets.dont && !bets.dontOdds) next.dontOdds = bets.dont * mult;
+      if (bets.pass && !bets.passOdds) {
+        next.passOdds = bets.pass * mult;
+        note(marks, "passOdds", "odds", next.passOdds);
+      }
+      if (bets.dont && !bets.dontOdds) {
+        next.dontOdds = bets.dont * mult;
+        note(marks, "dontOdds", "odds", next.dontOdds);
+      }
     }
-    delta += resolveCome(next, come, roll.total, false);
-    return { bets: next, delta, call };
+    delta += resolveCome(next, come, roll.total, false, marks);
+    return { bets: next, delta, call, marks };
   }
 
   const point = puck.point;
-  delta += resolveCome(next, come, roll.total, true);
+  delta += resolveCome(next, come, roll.total, true, marks);
   if (call.pointMade) {
     delta += bets.pass;
     delta += passOddsPays(point, bets.passOdds);
     delta -= bets.dont;
     delta -= bets.dontOdds;
+    note(marks, "pass", "paid", bets.pass);
+    note(marks, "passOdds", "paid", bets.passOdds);
+    note(marks, "dont", "lost", bets.dont);
+    note(marks, "dontOdds", "lost", bets.dontOdds);
     next.passOdds = 0;
     next.dontOdds = 0;
     const hit = next.place[point];
-    if (hit) delta += placePays(point, hit);
+    if (hit) {
+      delta += placePays(point, hit);
+      note(marks, `place:${point}`, "paid", hit);
+    }
     const buyHit = next.buy[point];
-    if (buyHit) delta += buyPays(point, buyHit);
+    if (buyHit) {
+      delta += buyPays(point, buyHit);
+      note(marks, `buy:${point}`, "paid", buyHit);
+    }
     const layHit = next.lay[point];
     if (layHit) {
       delta -= layHit;
+      note(marks, `lay:${point}`, "lost", layHit);
       delete next.lay[point];
     }
   } else if (call.sevenOut) {
@@ -242,38 +311,54 @@ export function settle(
     delta -= bets.passOdds;
     delta += bets.dont;
     delta += dontOddsPays(point, bets.dontOdds);
+    note(marks, "pass", "lost", bets.pass);
+    note(marks, "passOdds", "lost", bets.passOdds);
+    note(marks, "dont", "paid", bets.dont);
+    note(marks, "dontOdds", "paid", bets.dontOdds);
     next.passOdds = 0;
     next.dontOdds = 0;
     for (const k of Object.keys(next.place)) {
       const box = Number(k) as Box;
-      delta -= next.place[box] ?? 0;
+      const amt = next.place[box] ?? 0;
+      delta -= amt;
+      note(marks, `place:${box}`, "lost", amt);
     }
     next.place = {};
     for (const k of Object.keys(next.buy)) {
       const box = Number(k) as Box;
-      delta -= next.buy[box] ?? 0;
+      const amt = next.buy[box] ?? 0;
+      delta -= amt;
+      note(marks, `buy:${box}`, "lost", amt);
     }
     next.buy = {};
     for (const k of Object.keys(next.lay)) {
       const box = Number(k) as Box;
       const amt = next.lay[box] ?? 0;
       if (amt) delta += layPays(box, amt);
+      note(marks, `lay:${box}`, "paid", amt);
     }
     next.lay = {};
   } else {
     const box = roll.total;
     if (box === 4 || box === 5 || box === 6 || box === 8 || box === 9 || box === 10) {
       const amt = next.place[box];
-      if (amt) delta += placePays(box, amt);
+      if (amt) {
+        delta += placePays(box, amt);
+        note(marks, `place:${box}`, "paid", amt);
+      }
       const buyAmt = next.buy[box];
-      if (buyAmt) delta += buyPays(box, buyAmt);
+      if (buyAmt) {
+        delta += buyPays(box, buyAmt);
+        note(marks, `buy:${box}`, "paid", buyAmt);
+      }
       const layAmt = next.lay[box];
       if (layAmt) {
         delta -= layAmt;
+        note(marks, `lay:${box}`, "lost", layAmt);
         delete next.lay[box];
       }
     }
   }
 
-  return { bets: next, delta, call };
+  return { bets: next, delta, call, marks };
 }
