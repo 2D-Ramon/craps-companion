@@ -5,6 +5,7 @@ import { DicePad } from "@/components/DicePad";
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { money } from "@/lib/format";
+import { workingAmount } from "@/lib/payouts";
 import { puckLabel } from "@/lib/puck";
 import { coachLine } from "@/lib/coach";
 import { lookupCustom, strategyLabel } from "@/lib/strategies";
@@ -61,7 +62,13 @@ export function LiveTable() {
   if (!active) return null;
 
   const last = active.rolls[active.rolls.length - 1];
-  const win = active.pnl >= 0;
+  const working = workingAmount(active.bets);
+  const total = active.bankroll;
+  const bank = total - working;
+  const overall = total - active.buyIn;
+  const shooterLive =
+    active.rolls.some((r) => r.shooter === active.shooter) || !active.lastShooter;
+  const shooterValue = shooterLive ? active.shooterPnl : active.lastShooterPnl || 0;
 
   function saveEdit() {
     if (!last) return;
@@ -105,24 +112,32 @@ export function LiveTable() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <Stat label="Bankroll" value={money(active.bankroll)} />
-        <Stat label="Session" value={money(active.pnl, true)} tone={win ? "win" : "loss"} />
+      <div className="grid grid-cols-6 gap-2">
+        <Stat className="col-span-2" label="Working" value={money(working)} />
+        <Stat className="col-span-2" label="Bank" value={money(bank)} />
         <Stat
-          label={
-            active.rolls.some((r) => r.shooter === active.shooter) || !active.lastShooter
-              ? "This shooter"
-              : `Shooter ${active.lastShooter} 7-out`
-          }
-          value={money(
-            active.rolls.some((r) => r.shooter === active.shooter) || !active.lastShooter
-              ? active.shooterPnl
-              : active.lastShooterPnl || 0,
-            true
-          )}
+          className="col-span-2"
+          label="Total"
+          value={money(total)}
+          title="Bank plus chips on the table"
         />
-        <Stat label="Strategy" value={strategyLabel(active.strategyId, customStrategies)} small />
+        <Stat
+          className="col-span-3"
+          label={shooterLive ? "Shooter" : "Last shooter"}
+          value={money(shooterValue, true)}
+          tone={shooterValue >= 0 ? "win" : "loss"}
+        />
+        <Stat
+          className="col-span-3"
+          label="Overall"
+          value={money(overall, true)}
+          tone={overall >= 0 ? "win" : "loss"}
+          title="Total stack minus buy-in"
+        />
       </div>
+      <p className="text-xs text-muted px-1 -mt-2">
+        {strategyLabel(active.strategyId, customStrategies)}
+      </p>
 
       <div className="pit-card p-3">
         <label className="flex items-center justify-between gap-2 text-sm">
@@ -272,18 +287,23 @@ function Stat({
   label,
   value,
   tone,
-  small,
+  title,
+  className = "",
 }: {
   label: string;
   value: string;
   tone?: "win" | "loss";
-  small?: boolean;
+  title?: string;
+  className?: string;
 }) {
   return (
-    <div className="rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5">
+    <div
+      title={title}
+      className={`rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
+    >
       <p className="text-[10px] uppercase tracking-widest text-muted">{label}</p>
       <p
-        className={`${small ? "text-sm" : "text-xl"} font-semibold ${
+        className={`text-xl font-semibold ${
           tone === "win" ? "text-win" : tone === "loss" ? "text-danger" : ""
         }`}
       >

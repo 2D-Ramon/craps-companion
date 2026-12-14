@@ -3,6 +3,26 @@ import { applyRoll, isBox, type RollCall } from "./puck";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 
+/** Chips sitting on the layout. Pocket bank is total stack minus this. */
+export function workingAmount(bets: OpenBets | null | undefined): number {
+  if (!bets) return 0;
+  let n =
+    (bets.pass || 0) +
+    (bets.passOdds || 0) +
+    (bets.dont || 0) +
+    (bets.dontOdds || 0) +
+    (bets.come || 0) +
+    (bets.field || 0);
+  for (const box of BOXES) {
+    n += bets.place?.[box] || 0;
+    n += bets.buy?.[box] || 0;
+    n += bets.lay?.[box] || 0;
+    n += bets.comeOn?.[box] || 0;
+    n += bets.comeOddsOn?.[box] || 0;
+  }
+  return n;
+}
+
 export function emptyBets(): OpenBets {
   return {
     pass: 0,
