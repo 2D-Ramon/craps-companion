@@ -1,6 +1,6 @@
 import { EXPECTED_TOTAL, PAIR_GROUPS, isHard } from "./dice";
 import { applyRoll } from "./puck";
-import type { Puck, Roll, Total } from "./types";
+import type { Puck, Roll, Session, Total } from "./types";
 
 export type Stats = {
   n: number;
@@ -105,4 +105,33 @@ export function computeStats(rolls: Roll[]): Stats {
 
 export function windowRolls(rolls: Roll[], n: number): Roll[] {
   return n <= 0 ? rolls : rolls.slice(-n);
+}
+
+/** Rolls the dice board can count. Old or broken saved rows are skipped. */
+export function usableRolls(rolls: unknown): Roll[] {
+  if (!Array.isArray(rolls)) return [];
+  const out: Roll[] = [];
+  for (const r of rolls) {
+    if (!r || typeof r !== "object") continue;
+    const total = (r as Roll).total;
+    if (typeof total !== "number" || !Number.isInteger(total) || total < 2 || total > 12) continue;
+    out.push(r as Roll);
+  }
+  return out;
+}
+
+/**
+ * Which session the Stats tab charts.
+ * Live session when there is one, otherwise the newest saved session.
+ * Empty rolls (or corrupt rolls) yield null so the page can show its empty state.
+ */
+export function sessionForStats(
+  active: Session | null | undefined,
+  sessions: readonly Session[] | null | undefined,
+): Session | null {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const chosen = active ?? list[0] ?? null;
+  if (!chosen || typeof chosen !== "object") return null;
+  if (!usableRolls(chosen.rolls).length) return null;
+  return chosen;
 }

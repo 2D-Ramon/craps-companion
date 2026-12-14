@@ -22,7 +22,15 @@ import type {
 import { asTotal } from "./dice";
 import { replayTable } from "./lastRoll";
 import { settle } from "./payouts";
-import { afterRoll, migrateCustom } from "./strategyEngine";
+import {
+  deleteStoredSession,
+  emptyPersist,
+  parsePersist,
+  savePersist,
+  SESSION_STORAGE_KEY,
+  type Persist,
+} from "./sessionPersist";
+import { afterRoll } from "./strategyEngine";
 import {
   applyBuiltinStrategy,
   lookupCustom,
@@ -30,14 +38,7 @@ import {
   seedBets,
 } from "./strategies";
 
-const KEY = "craps.v1";
 const MAX_LIVE = 200;
-
-type Persist = {
-  sessions: Session[];
-  activeId: string | null;
-  customStrategies: CustomStrategy[];
-};
 
 type StartInput = {
   casino: string;
@@ -66,35 +67,14 @@ function uid(): string {
   return `s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function emptyPersist(): Persist {
-  return { sessions: [], activeId: null, customStrategies: [] };
-}
-
 function load(): Persist {
   if (typeof window === "undefined") return emptyPersist();
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return emptyPersist();
-    const p = JSON.parse(raw) as Persist;
-    if (!Array.isArray(p.sessions)) return emptyPersist();
-    return {
-      sessions: p.sessions,
-      activeId: p.activeId ?? null,
-      customStrategies: Array.isArray(p.customStrategies)
-        ? p.customStrategies.map(migrateCustom)
-        : [],
-    };
-  } catch {
-    return emptyPersist();
-  }
+  return parsePersist(localStorage.getItem(SESSION_STORAGE_KEY));
 }
 
 function save(p: Persist) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p));
-  } catch {
-    /* storage blocked */
-  }
+  if (typeof window === "undefined") return;
+  savePersist(localStorage, p);
 }
 
 function dollarsFromGoal(g: Goal | null, buyIn: number, unit: number, elapsedMin: number): number | null {
@@ -158,6 +138,7 @@ type Store = {
   replaceLast: (a: Die | null, b: Die | null, total: Total) => void;
   setPuck: (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => void;
   resume: (id: string) => void;
+  deleteSession: (id: string) => void;
   saveCustom: (input: Omit<CustomStrategy, "id" | "createdAt">) => string;
   deleteCustom: (id: string) => void;
   goalBanner: string | null;
@@ -175,6 +156,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const p = load();
     dispatch({ type: "hydrate", data: p });
     setReady(true);
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SESSION_STORAGE_KEY) return;
+      dispatch({ type: "hydrate", data: load() });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const commit = useCallback((next: Persist) => {
@@ -373,6 +363,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commit, data]
   );
 
+  const deleteSession = useCallback((id: string) => {
+    if (typeof window === "undefined") return;
+    const fresh = parsePersist(localStorage.getItem(SESSION_STORAGE_KEY));
+    const next = deleteStoredSession(localStorage, id);
+    dispatch({ type: "replace", data: next });
+    if (fresh.activeId === id) setBanner(null);
+  }, []);
+
   const saveCustom = useCallback(
     (input: Omit<CustomStrategy, "id" | "createdAt">) => {
       const id = `custom-${uid()}`;
@@ -416,6 +414,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     replaceLast,
     setPuck,
     resume,
+    deleteSession,
     saveCustom,
     deleteCustom,
     goalBanner: banner,

@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { DeleteSessionDialog } from "@/components/DeleteSessionDialog";
 import { RollStrip } from "@/components/RollStrip";
 import { money, when } from "@/lib/format";
+import { canDeleteSession, sessionDeleteLabel } from "@/lib/sessionPersist";
+import { usableRolls } from "@/lib/stats";
 import {
   STRATEGIES,
   describeCustom,
@@ -12,20 +15,93 @@ import {
   strategyLabel,
 } from "@/lib/strategies";
 import { useStore } from "@/lib/store";
-import type { Session, StrategyId } from "@/lib/types";
+import type { Roll, Session, StrategyId } from "@/lib/types";
 
 const MAX_REPLAY = 5;
 
+function stamp(ts: number | null | undefined): string {
+  if (typeof ts !== "number" || !Number.isFinite(ts)) return "Unknown date";
+  return when(ts);
+}
+
+function sessionRolls(session: Session): Roll[] {
+  return usableRolls(session.rolls);
+}
+
+function sessionPnl(session: Session): number {
+  return typeof session.pnl === "number" && Number.isFinite(session.pnl) ? session.pnl : 0;
+}
+
 export default function HistoryPage() {
-  const { sessions, resume, active, customStrategies } = useStore();
+  const { sessions, resume, active, customStrategies, deleteSession } = useStore();
   const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
-  const session = sessions.find((s) => s.id === openId) ?? null;
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef<"trigger" | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusPlan = useRef<{ index: number } | null>(null);
+  const list = (Array.isArray(sessions) ? sessions : []).filter(
+    (s): s is Session => !!s && typeof s === "object" && typeof s.id === "string" && s.id.length > 0,
+  );
+  const session = list.find((s) => s.id === openId) ?? null;
+  const pending = list.find((s) => s.id === pendingId) ?? null;
 
-  if (!sessions.length) {
-    return (
+  useEffect(() => {
+    if (pendingId) return;
+    let target: HTMLElement | null = null;
+    if (restoreFocus.current === "trigger") {
+      const el = returnFocus.current;
+      target = el?.isConnected ? el : null;
+      restoreFocus.current = null;
+      returnFocus.current = null;
+      focusPlan.current = null;
+    } else if (focusPlan.current) {
+      const plan = focusPlan.current;
+      focusPlan.current = null;
+      const rows = list;
+      if (!rows.length) target = headingRef.current;
+      else {
+        const index = plan.index >= rows.length ? rows.length - 1 : plan.index;
+        target = rowRefs.current.get(rows[index].id) ?? headingRef.current;
+      }
+    }
+    if (!target) return;
+    const node = target;
+    queueMicrotask(() => {
+      if (node.isConnected) node.focus();
+    });
+  }, [pendingId, openId, sessions, list]);
+
+  function askDelete(id: string, trigger: HTMLElement) {
+    returnFocus.current = trigger;
+    setPendingId(id);
+  }
+
+  function cancelDelete() {
+    restoreFocus.current = "trigger";
+    setPendingId(null);
+  }
+
+  function confirmDelete() {
+    if (!pendingId) return;
+    const id = pendingId;
+    const index = list.findIndex((s) => s.id === id);
+    focusPlan.current = { index: index < 0 ? 0 : index };
+    restoreFocus.current = null;
+    deleteSession(id);
+    if (openId === id) setOpenId(null);
+    setPendingId(null);
+  }
+
+  let body: ReactNode;
+  if (!list.length) {
+    body = (
       <div className="empty-help">
-        <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">History</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="font-[family-name:var(--font-display)] text-2xl text-gold">
+          History
+        </h1>
         <p className="text-muted mt-3">
           Finished sessions land here. Replay those exact dice on up to five strategies — including
           track-only nights.
@@ -35,10 +111,8 @@ export default function HistoryPage() {
         </a>
       </div>
     );
-  }
-
-  if (session) {
-    return (
+  } else if (session) {
+    body = (
       <ReplayView
         session={session}
         live={active?.id === session.id && !session.endedAt}
@@ -47,55 +121,121 @@ export default function HistoryPage() {
           resume(session.id);
           router.push("/live");
         }}
+        onDelete={
+          canDeleteSession(session.id, active)
+            ? (trigger) => askDelete(session.id, trigger)
+            : undefined
+        }
       />
+    );
+  } else {
+    body = (
+      <div className="space-y-4">
+        <h1 ref={headingRef} tabIndex={-1} className="font-[family-name:var(--font-display)] text-2xl text-gold">
+          History
+        </h1>
+        <p className="text-sm text-muted">
+          Open a session to replay those exact dice on up to {MAX_REPLAY} strategies — including
+          track-only rolls.
+        </p>
+        {list.map((s) => {
+          const live = active?.id === s.id && !s.endedAt;
+          const rolls = sessionRolls(s);
+          const pnl = sessionPnl(s);
+          const allowDelete = canDeleteSession(s.id, active);
+          return (
+            <div key={s.id} className="pit-card session-row">
+              <button
+                type="button"
+                ref={(node) => {
+                  if (node) rowRefs.current.set(s.id, node);
+                  else rowRefs.current.delete(s.id);
+                }}
+                onClick={() => {
+                  if (live) router.push("/live");
+                  else setOpenId(s.id);
+                }}
+                className="min-w-0 flex-1 text-left px-3 py-3"
+              >
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold truncate">{s.casino || "Table"}</span>
+                  <span className={`shrink-0 ${pnl >= 0 ? "text-win" : "text-danger"}`}>
+                    {money(pnl, true)}
+                  </span>
+                </div>
+                <p className="text-xs text-muted mt-1">
+                  {stamp(s.startedAt)}
+                  {s.endedAt ? ` → ${stamp(s.endedAt)}` : " · open"} · {rolls.length} rolls ·{" "}
+                  {typeof s.strategyId === "string"
+                    ? strategyLabel(s.strategyId, customStrategies)
+                    : "Unknown strategy"}
+                  {live ? " · LIVE" : ""}
+                </p>
+                {rolls.length > 0 && (
+                  <div className="mt-2 pointer-events-none">
+                    <RollStrip rolls={rolls} n={12} />
+                  </div>
+                )}
+                {(s.goalHitAt || s.lossHitAt) && (
+                  <p className="text-xs text-gold mt-1">
+                    {s.goalHitAt ? "Win goal hit" : ""}
+                    {s.goalHitAt && s.lossHitAt ? " · " : ""}
+                    {s.lossHitAt ? "Loss limit hit" : ""}
+                  </p>
+                )}
+              </button>
+              {allowDelete ? (
+                <button
+                  type="button"
+                  className="session-delete"
+                  aria-label={`Delete session ${sessionDeleteLabel(s, customStrategies)}`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    askDelete(s.id, event.currentTarget);
+                  }}
+                >
+                  <TrashIcon />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">History</h1>
-      <p className="text-sm text-muted">
-        Open a session to replay those exact dice on up to {MAX_REPLAY} strategies — including
-        track-only rolls.
-      </p>
-      {sessions.map((s) => {
-        const live = active?.id === s.id && !s.endedAt;
-        return (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => {
-              if (live) router.push("/live");
-              else setOpenId(s.id);
-            }}
-            className="pit-card w-full text-left px-3 py-3"
-          >
-            <div className="flex justify-between">
-              <span className="font-semibold">{s.casino || "Table"}</span>
-              <span className={s.pnl >= 0 ? "text-win" : "text-danger"}>{money(s.pnl, true)}</span>
-            </div>
-            <p className="text-xs text-muted mt-1">
-              {when(s.startedAt)}
-              {s.endedAt ? ` → ${when(s.endedAt)}` : " · open"} · {s.rolls.length} rolls ·{" "}
-              {strategyLabel(s.strategyId, customStrategies)}
-              {live ? " · LIVE" : ""}
-            </p>
-            {s.rolls.length > 0 && (
-              <div className="mt-2 pointer-events-none">
-                <RollStrip rolls={s.rolls} n={12} />
-              </div>
-            )}
-            {(s.goalHitAt || s.lossHitAt) && (
-              <p className="text-xs text-gold mt-1">
-                {s.goalHitAt ? "Win goal hit" : ""}
-                {s.goalHitAt && s.lossHitAt ? " · " : ""}
-                {s.lossHitAt ? "Loss limit hit" : ""}
-              </p>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      {body}
+      {pending ? (
+        <DeleteSessionDialog
+          summary={sessionDeleteLabel(pending, customStrategies)}
+          onCancel={cancelDelete}
+          onConfirm={confirmDelete}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 7h16" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+      <path d="M8 7l1 13h6l1-13" />
+    </svg>
   );
 }
 
@@ -104,14 +244,19 @@ function ReplayView({
   live,
   onBack,
   onResume,
+  onDelete,
 }: {
   session: Session;
   live: boolean;
   onBack: () => void;
   onResume: () => void;
+  onDelete?: (trigger: HTMLElement) => void;
 }) {
   const { customStrategies } = useStore();
   const original = session.strategyId;
+  const rolls = sessionRolls(session);
+  const pnl = sessionPnl(session);
+  const buyIn = typeof session.buyIn === "number" && Number.isFinite(session.buyIn) ? session.buyIn : 0;
   const [picked, setPicked] = useState<StrategyId[]>(() => [original]);
 
   const options: { id: StrategyId; name: string; blurb: string }[] = [
@@ -126,7 +271,7 @@ function ReplayView({
       blurb: describeCustom(c),
     })),
   ];
-  if (!options.some((o) => o.id === original)) {
+  if (original && !options.some((o) => o.id === original)) {
     options.unshift({
       id: original,
       name: strategyLabel(original, customStrategies),
@@ -143,49 +288,67 @@ function ReplayView({
   }
 
   const results = useMemo(() => {
-    if (!session.rolls.length) return [];
-    return picked.map((id) => {
-      const custom = lookupCustom(id, customStrategies);
-      const { pnl } = simulateOnRolls(id, session.table, session.rolls, custom);
-      return { id, pnl, original: id === original };
-    });
-  }, [picked, session, customStrategies, original]);
+    if (!rolls.length || !session.table) return [];
+    try {
+      return picked.map((id) => {
+        const custom = lookupCustom(id, customStrategies);
+        const { pnl: replayPnl } = simulateOnRolls(id, session.table, rolls, custom);
+        return { id, pnl: replayPnl, original: id === original };
+      });
+    } catch {
+      return [];
+    }
+  }, [picked, rolls, session.table, customStrategies, original]);
 
   const ranked = [...results].sort((a, b) => b.pnl - a.pnl);
+  const deleteLabel = sessionDeleteLabel(session, customStrategies);
 
   return (
     <div className="space-y-4">
-      <button type="button" onClick={onBack} className="text-sm text-gold">
-        ← History
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={onBack} className="text-sm text-gold min-h-11 px-1">
+          ← History
+        </button>
+        {onDelete ? (
+          <button
+            type="button"
+            className="session-delete"
+            aria-label={`Delete session ${deleteLabel}`}
+            onClick={(event) => onDelete(event.currentTarget)}
+          >
+            <TrashIcon />
+          </button>
+        ) : null}
+      </div>
       <div>
         <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">
           {session.casino || "Table"}
         </h1>
         <p className="text-sm text-muted mt-1">
-          {when(session.startedAt)}
-          {session.endedAt ? ` → ${when(session.endedAt)}` : " · open"} · {session.rolls.length}{" "}
-          rolls · followed {strategyLabel(original, customStrategies)}
+          {stamp(session.startedAt)}
+          {session.endedAt ? ` → ${stamp(session.endedAt)}` : " · open"} · {rolls.length} rolls ·
+          followed{" "}
+          {typeof original === "string" ? strategyLabel(original, customStrategies) : "Unknown strategy"}
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5">
           <p className="text-[10px] uppercase tracking-widest text-muted">Actual P/L</p>
-          <p className={`text-xl font-semibold ${session.pnl >= 0 ? "text-win" : "text-danger"}`}>
-            {money(session.pnl, true)}
+          <p className={`text-xl font-semibold ${pnl >= 0 ? "text-win" : "text-danger"}`}>
+            {money(pnl, true)}
           </p>
         </div>
         <div className="rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5">
           <p className="text-[10px] uppercase tracking-widest text-muted">Buy-in</p>
-          <p className="text-xl font-semibold">{money(session.buyIn)}</p>
+          <p className="text-xl font-semibold">{money(buyIn)}</p>
         </div>
       </div>
 
-      {session.rolls.length > 0 && (
+      {rolls.length > 0 && (
         <div>
           <p className="text-[11px] uppercase tracking-widest text-muted mb-2">These dice</p>
-          <RollStrip rolls={session.rolls} n={21} withPuck />
+          <RollStrip rolls={rolls} n={21} withPuck />
         </div>
       )}
 
@@ -199,7 +362,7 @@ function ReplayView({
         </button>
       )}
 
-      {session.rolls.length === 0 ? (
+      {rolls.length === 0 ? (
         <p className="text-sm text-muted">No rolls on this session yet — nothing to replay.</p>
       ) : (
         <>
@@ -242,7 +405,7 @@ function ReplayView({
           {ranked.length > 0 && (
             <div className="rounded-xl border border-gold/20 bg-black/25 overflow-hidden">
               <p className="px-3 py-2 text-[11px] uppercase tracking-widest text-muted">
-                Result on these {session.rolls.length} rolls
+                Result on these {rolls.length} rolls
               </p>
               <ul>
                 {ranked.map((r) => (

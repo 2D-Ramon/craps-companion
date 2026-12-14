@@ -108,6 +108,61 @@ button {
   border-color: var(--gold);
   font-weight: 700;
 }
+.pit-btn-danger {
+  height: 2.75rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--danger);
+  background: var(--danger);
+  color: #1a0a08;
+  font-weight: 700;
+}
+
+.session-row {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+}
+.session-delete {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0.7rem;
+  padding: 0;
+}
+.session-row > .session-delete {
+  align-self: flex-start;
+  height: 44px;
+  margin: 0.35rem 0.2rem 0 0;
+  border-radius: 0.7rem;
+}
+.session-delete:hover,
+.session-delete:focus-visible {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.session-dialog {
+  width: min(22rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  margin: auto;
+  padding: 1.15rem 1.1rem 1.05rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+  background: var(--felt-deep);
+  color: var(--ink);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.session-dialog::backdrop {
+  background: rgba(5, 12, 10, 0.72);
+}
 
 .empty-help {
   padding: 2.5rem 0.5rem;

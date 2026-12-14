@@ -3,12 +3,12 @@
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { pct } from "@/lib/format";
-import { computeStats } from "@/lib/stats";
+import { computeStats, sessionForStats } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 
 export default function StatsPage() {
   const { active, sessions } = useStore();
-  const session = active ?? sessions[0];
+  const session = sessionForStats(active, sessions);
   if (!session || !session.rolls.length) {
     return (
       <div className="empty-help">
