@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { DicePad } from "@/components/DicePad";
+import { StrategyFelt } from "@/components/StrategyFelt";
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { money } from "@/lib/format";
@@ -77,7 +78,7 @@ export function LiveTable() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="live-glance space-y-4">
       {goalBanner && (
         <button
           type="button"
@@ -89,7 +90,7 @@ export function LiveTable() {
         </button>
       )}
 
-      <div className="flex items-start justify-between gap-3">
+      <div className="live-hero flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-widest text-muted">
             {active.puck.on ? "Puck on" : "Puck off"}
@@ -97,7 +98,7 @@ export function LiveTable() {
           <p className="font-[family-name:var(--font-display)] text-4xl text-gold leading-none">
             {puckLabel(active.puck)}
           </p>
-          <p className="text-sm text-muted mt-1">
+          <p className="live-hero-sub text-sm text-muted mt-1">
             Shooter {active.shooter} · {active.rolls.length}/200
           </p>
         </div>
@@ -112,7 +113,7 @@ export function LiveTable() {
         </div>
       </div>
 
-      <div className="grid grid-cols-6 gap-2">
+      <div className="live-stats grid grid-cols-6 gap-2">
         <Stat className="col-span-2" label="Working" value={money(working)} />
         <Stat className="col-span-2" label="Bank" value={money(bank)} />
         <Stat
@@ -135,9 +136,52 @@ export function LiveTable() {
           title="Total stack minus buy-in"
         />
       </div>
-      <p className="text-xs text-muted px-1 -mt-2">
+      <p className="live-strat text-xs text-muted px-1 -mt-2">
         {strategyLabel(active.strategyId, customStrategies)}
       </p>
+
+      {active.strategyId !== "track" ? (
+        <StrategyFelt
+          bets={active.bets}
+          puck={active.puck}
+          rolls={active.rolls}
+          table={active.table}
+          custom={lookupCustom(active.strategyId, customStrategies)}
+        />
+      ) : null}
+
+      <div className="live-dice">
+        <DicePad onPair={addPair} onTotal={addTotal} disabled={active.rolls.length >= 200} />
+      </div>
+
+      <div className="live-tail space-y-4">
+      <div className="grid grid-cols-3 gap-2">
+        <button type="button" onClick={undo} className="pit-btn h-12">
+          Undo
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEdit((v) => !v);
+            if (last) {
+              setEa((last.a ?? "") as Die | "");
+              setEb((last.b ?? "") as Die | "");
+            }
+          }}
+          className="pit-btn h-12"
+        >
+          Edit last
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (confirm("End this session?")) end();
+          }}
+          className="h-12 rounded-lg border border-danger/50 text-danger"
+        >
+          End
+        </button>
+      </div>
 
       <div className="pit-card p-3">
         <label className="flex items-center justify-between gap-2 text-sm">
@@ -168,36 +212,6 @@ export function LiveTable() {
         {!coachOn && (
           <p className="text-xs text-muted mt-1">Off until you want a “what’s on the table” line.</p>
         )}
-      </div>
-
-      <DicePad onPair={addPair} onTotal={addTotal} disabled={active.rolls.length >= 200} />
-
-      <div className="grid grid-cols-3 gap-2">
-        <button type="button" onClick={undo} className="pit-btn h-12">
-          Undo
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEdit((v) => !v);
-            if (last) {
-              setEa((last.a ?? "") as Die | "");
-              setEb((last.b ?? "") as Die | "");
-            }
-          }}
-          className="pit-btn h-12"
-        >
-          Edit last
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (confirm("End this session?")) end();
-          }}
-          className="h-12 rounded-lg border border-danger/50 text-danger"
-        >
-          End
-        </button>
       </div>
 
       {(active.winGoal || active.lossLimit) && (
@@ -279,6 +293,7 @@ export function LiveTable() {
           </div>
         )}
       </div>
+      </div>
     </div>
   );
 }
@@ -299,7 +314,7 @@ function Stat({
   return (
     <div
       title={title}
-      className={`rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
+      className={`live-stat rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
     >
       <p className="text-[10px] uppercase tracking-widest text-muted">{label}</p>
       <p
