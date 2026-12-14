@@ -81,7 +81,7 @@ test("a seven-out is the sum of the bets lost on that roll", () => {
   assert.equal(out.bets.place[6] ?? 0, 0);
   assert.equal(out.bets.place[8] ?? 0, 0);
 
-  // Place 6 & 8 puts the same $24 back up after the seven. That reseed is not a win.
+  // The seven loses the $24. Chips are not put back on the come-out, and that is not a win.
   assert.equal(lastRollNet("place-68", table, [point, roll(7)]), -24);
 });
 
@@ -128,7 +128,7 @@ test("odds and a come bet that only travels are not a win or a loss", () => {
 
 const pointOn = (point: 4 | 5 | 6 | 8 | 9 | 10): Puck => ({ on: true, point });
 
-/** Pass with odds, point bets, and a press on the 6. Point bets stay off until a roll sets the point. */
+/** Pass with odds, point bets, and a press on the 6. Point bets stay off on the come-out. */
 function pressMix(): CustomStrategy {
   const bet = (
     id: string,
@@ -171,7 +171,7 @@ function pressMix(): CustomStrategy {
 
 test("place 6 and 8 opened on a point pays the 6", () => {
   const start = pointOn(4);
-  const bets = seedBets("place-68", table, null, false);
+  const bets = seedBets("place-68", table, null, true);
   const hit = settle(bets, start, roll(6), table);
   assert.equal(hit.delta, 14);
   assert.equal(lastRollNet("place-68", table, [roll(6)], [], { startPuck: start }), hit.delta);
@@ -189,16 +189,20 @@ test("don't pass opened on a point wins the seven-out", () => {
   assert.equal(lastRollNet("dont-pass", table, [roll(7)]), -10);
 });
 
-test("a press plan opened on a point loses the pass on a seven", () => {
+test("a press plan opened on a point loses the pass and the place bets", () => {
   const custom = pressMix();
   const start = pointOn(5);
-  const bets = seedBets(custom.id, table, custom, false);
-  assert.equal(bets.pass, 10);
-  assert.equal(bets.place[6] ?? 0, 0);
-  assert.equal(bets.field, 0);
-  const out = settle(bets, start, roll(7), table);
-  assert.equal(out.delta, -10);
+  const comeout = seedBets(custom.id, table, custom, false);
+  assert.equal(comeout.pass, 10);
+  assert.equal(comeout.place[6] ?? 0, 0);
+  assert.equal(comeout.field, 0);
+  const opened = seedBets(custom.id, table, custom, true);
+  assert.equal(opened.pass, 10);
+  assert.ok((opened.place[6] ?? 0) > 0);
+  assert.ok(opened.field > 0);
+  const out = settle(opened, start, roll(7), table);
   assert.equal(out.marks.some((m) => m.spot === "pass" && m.effect === "lost"), true);
+  assert.equal(out.marks.some((m) => m.spot === "place:6" && m.effect === "lost"), true);
   assert.equal(
     lastRollNet(custom.id, table, [roll(7)], [custom], { startPuck: start }),
     out.delta,
