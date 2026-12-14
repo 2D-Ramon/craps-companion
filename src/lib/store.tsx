@@ -30,11 +30,10 @@ import {
   SESSION_STORAGE_KEY,
   type Persist,
 } from "./sessionPersist";
-import { afterRoll } from "./strategyEngine";
 import {
-  applyBuiltinStrategy,
+  alignBetsToPuck,
+  betsAfterRoll,
   lookupCustom,
-  reseedAfterSevenOut,
   seedBets,
 } from "./strategies";
 
@@ -91,8 +90,13 @@ function activeOf(data: Persist): Session | null {
   return data.sessions.find((s) => s.id === data.activeId && !s.endedAt) ?? null;
 }
 
-function seedFor(id: StrategyId, table: TableRules, customs: CustomStrategy[]) {
-  return seedBets(id, table, lookupCustom(id, customs));
+function seedFor(
+  id: StrategyId,
+  table: TableRules,
+  customs: CustomStrategy[],
+  puckOn: boolean,
+) {
+  return seedBets(id, table, lookupCustom(id, customs), puckOn);
 }
 
 function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Session {
@@ -195,7 +199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         pnl: 0,
         shooterPnl: 0,
         bankroll: input.buyIn,
-        bets: seedFor(input.strategyId, input.table, prev.customStrategies),
+        bets: seedFor(input.strategyId, input.table, prev.customStrategies, input.puckOn),
         goalHitAt: null,
         lossHitAt: null,
         notes: "",
@@ -231,28 +235,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (s.rolls.length >= MAX_LIVE) return s;
         const full: Roll = { ...roll, shooter: s.shooter, at: Date.now() };
         const settled = settle(s.bets, s.puck, full, s.table);
-        let bets = settled.bets;
         const { delta, call } = settled;
         let shooter = s.shooter;
         let shooterPnl = s.shooterPnl + delta;
         const custom = lookupCustom(s.strategyId, data.customStrategies);
-        let hitCounts = s.hitCounts ?? {};
-        if (custom) {
-          const stepped = afterRoll(custom, s.table, bets, s.puck, call, full, hitCounts);
-          bets = stepped.bets;
-          hitCounts = stepped.hits;
-        } else {
-          bets = applyBuiltinStrategy(s.strategyId, bets, s.table, call);
-        }
+        const stepped = betsAfterRoll(
+          s.strategyId,
+          settled.bets,
+          s.table,
+          s.puck,
+          call,
+          full,
+          s.hitCounts ?? {},
+          custom,
+        );
+        let bets = stepped.bets;
+        let hitCounts = stepped.hits;
         if (call.sevenOut) {
           s.lastShooter = s.shooter;
           s.lastShooterPnl = shooterPnl;
           shooter += 1;
           shooterPnl = 0;
           hitCounts = {};
-          if (!custom) {
-            bets = reseedAfterSevenOut(s.strategyId, s.table, bets, custom);
-          }
         }
         const pnl = s.pnl + delta;
         const elapsed = (Date.now() - s.startedAt) / 60000;
@@ -333,16 +337,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setPuck = useCallback(
     (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => {
+      const custom = lookupCustom(
+        activeOf(data)?.strategyId ?? "track",
+        data.customStrategies,
+      );
       patchActive((s) => {
         const puck = on && point ? { on: true as const, point } : { on: false as const };
         const puckMarks = [
           ...(s.puckMarks ?? []).filter((m) => m.atRoll !== s.rolls.length),
           { atRoll: s.rolls.length, puck },
         ];
-        return { ...s, puck, puckMarks };
+        const bets =
+          s.puck.on === puck.on
+            ? s.bets
+            : alignBetsToPuck(s.strategyId, s.bets, s.table, puck.on, custom);
+        return { ...s, puck, puckMarks, bets };
       });
     },
-    [patchActive]
+    [data, patchActive]
   );
 
   const end = useCallback(() => {

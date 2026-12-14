@@ -3,6 +3,7 @@ import type {
   BuiltinStrategyId,
   CustomStrategy,
   OpenBets,
+  Puck,
   Roll,
   StrategyId,
   TableRules,
@@ -14,6 +15,7 @@ import {
   describeCustom as describePlan,
   migrateCustom,
   seedFromPlan,
+  type HitMap,
 } from "./strategyEngine";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
@@ -97,15 +99,19 @@ export function seedBets(
     return b;
   }
   if (id === "place-68") {
-    const p = place68(min);
-    b.place = { 6: p, 8: p };
+    if (puckOn) {
+      const p = place68(min);
+      b.place = { 6: p, 8: p };
+    }
     return b;
   }
   if (id === "iron-cross") {
-    const p68 = place68(min);
-    const p5 = place59(min);
-    b.place = { 5: p5, 6: p68, 8: p68 };
-    b.field = min;
+    if (puckOn) {
+      const p68 = place68(min);
+      const p5 = place59(min);
+      b.place = { 5: p5, 6: p68, 8: p68 };
+      b.field = min;
+    }
     return b;
   }
   if (id === "three-point-molly") {
@@ -169,6 +175,84 @@ export function applyBuiltinStrategy(
   return next;
 }
 
+/**
+ * Place, buy, lay, and field follow the puck.
+ * They are on the layout only while a point is on, unless the come-out
+ * plan itself lists them. Pass and Don't Pass are left as they are.
+ * Odds come down with the puck; come flats are not touched.
+ */
+export function alignBetsToPuck(
+  id: StrategyId,
+  bets: OpenBets,
+  table: TableRules,
+  puckOn: boolean,
+  custom?: CustomStrategy | null,
+): OpenBets {
+  const seed = seedBets(id, table, custom ?? null, puckOn);
+  const next: OpenBets = {
+    pass: bets.pass,
+    passOdds: bets.passOdds,
+    dont: bets.dont,
+    dontOdds: bets.dontOdds,
+    place: { ...bets.place },
+    buy: { ...(bets.buy ?? {}) },
+    lay: { ...(bets.lay ?? {}) },
+    field: bets.field,
+    come: bets.come ?? 0,
+    comeOn: { ...(bets.comeOn ?? {}) },
+    comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+  };
+  if (!puckOn) {
+    next.place = { ...seed.place };
+    next.buy = { ...(seed.buy ?? {}) };
+    next.lay = { ...(seed.lay ?? {}) };
+    next.field = seed.field;
+    next.passOdds = 0;
+    next.dontOdds = 0;
+    return next;
+  }
+  for (const box of BOXES) {
+    if (!(next.place[box] ?? 0) && seed.place[box]) next.place[box] = seed.place[box];
+    if (!(next.buy[box] ?? 0) && seed.buy?.[box]) next.buy[box] = seed.buy[box];
+    if (!(next.lay[box] ?? 0) && seed.lay?.[box]) next.lay[box] = seed.lay[box];
+  }
+  if (!next.field && seed.field) next.field = seed.field;
+  return next;
+}
+
+/**
+ * Strategy step after settle.
+ * Built-in place and field bets go up when this roll establishes the point,
+ * and come down whenever the puck is off. A come-out 7 does not see them.
+ */
+export function betsAfterRoll(
+  id: StrategyId,
+  bets: OpenBets,
+  table: TableRules,
+  puckBefore: Puck,
+  call: RollCall,
+  roll: Roll,
+  hits: HitMap,
+  custom: CustomStrategy | null,
+): { bets: OpenBets; hits: HitMap } {
+  let next = bets;
+  let nextHits = hits;
+  if (custom) {
+    const stepped = afterRoll(custom, table, next, puckBefore, call, roll, hits);
+    next = stepped.bets;
+    nextHits = stepped.hits;
+  } else {
+    next = applyBuiltinStrategy(id, next, table, call);
+    if (call.sevenOut) next = reseedAfterSevenOut(id, table, next, null);
+  }
+  if (!call.puck.on) {
+    next = alignBetsToPuck(id, next, table, false, custom);
+  } else if (!puckBefore.on && !custom) {
+    next = alignBetsToPuck(id, next, table, true, null);
+  }
+  return { bets: next, hits: nextHits };
+}
+
 export function reseedAfterSevenOut(
   id: StrategyId,
   table: TableRules,
@@ -217,17 +301,9 @@ export function simulateOnRolls(
     bets = nb;
     pnl += delta;
     puck = call.puck;
-    if (custom) {
-      const stepped = afterRoll(custom, table, bets, before, call, full, hits);
-      bets = stepped.bets;
-      hits = stepped.hits;
-    } else {
-      bets = applyBuiltinStrategy(id, bets, table, call);
-      if (call.sevenOut) {
-        shooter += 1;
-        bets = reseedAfterSevenOut(id, table, bets, custom);
-      }
-    }
+    const stepped = betsAfterRoll(id, bets, table, before, call, full, hits, custom ?? null);
+    bets = stepped.bets;
+    hits = stepped.hits;
     if (call.sevenOut) {
       shooter += 1;
       hits = {};

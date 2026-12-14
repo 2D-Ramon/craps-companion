@@ -1,10 +1,10 @@
 import type { CustomStrategy, OpenBets, Puck, PuckMark, Roll, StrategyId, TableRules } from "./types";
 import { settle, type SettleMark } from "./payouts";
-import { afterRoll, type HitMap } from "./strategyEngine";
+import type { HitMap } from "./strategyEngine";
 import {
-  applyBuiltinStrategy,
+  alignBetsToPuck,
+  betsAfterRoll,
   lookupCustom,
-  reseedAfterSevenOut,
   seedBets,
 } from "./strategies";
 
@@ -63,8 +63,9 @@ function puckBefore(
 /**
  * Replay the rolls the way the live table settles them.
  *
- * Bets start from the same seed buy-in uses (come-out list, even when the
- * puck is already on). The puck starts at `startPuck`, then each manual
+ * Bets start from the seed for the puck in force before the first roll.
+ * Come-out keeps line bets only. Point-on puts the strategy's place, buy,
+ * lay, and field bets up. The puck starts at `startPuck`, then each manual
  * correction, then whatever the roll itself did. Undo and edit-last-roll
  * use this, so a session that opened on a point stays on that point.
  */
@@ -78,8 +79,8 @@ export function replayTable(input: {
 }): TableReplay {
   const { strategyId, table, rolls, customs = [], startPuck, puckMarks } = input;
   const custom = lookupCustom(strategyId, customs);
-  let puck: Puck = startPuck ?? { on: false };
-  let bets = seedBets(strategyId, table, custom, false);
+  let puck: Puck = puckBefore(0, startPuck ?? { on: false }, puckMarks);
+  let bets = seedBets(strategyId, table, custom, puck.on);
   let pnl = 0;
   let shooterPnl = 0;
   let shooter = 1;
@@ -90,7 +91,11 @@ export function replayTable(input: {
   const stamped: Roll[] = [];
   for (let i = 0; i < rolls.length; i++) {
     const r = rolls[i];
-    puck = puckBefore(i, puck, puckMarks);
+    const marked = puckBefore(i, puck, puckMarks);
+    if (marked.on !== puck.on) {
+      bets = alignBetsToPuck(strategyId, bets, table, marked.on, custom);
+    }
+    puck = marked;
     const full: Roll = { ...r, shooter };
     const before = puck;
     const settled = settle(bets, puck, full, table);
@@ -98,25 +103,33 @@ export function replayTable(input: {
     bets = settled.bets;
     pnl += settled.delta;
     shooterPnl += settled.delta;
+    const stepped = betsAfterRoll(
+      strategyId,
+      bets,
+      table,
+      before,
+      settled.call,
+      full,
+      hits,
+      custom,
+    );
+    bets = stepped.bets;
+    hits = stepped.hits;
     puck = settled.call.puck;
-    if (custom) {
-      const stepped = afterRoll(custom, table, bets, before, settled.call, full, hits);
-      bets = stepped.bets;
-      hits = stepped.hits;
-    } else {
-      bets = applyBuiltinStrategy(strategyId, bets, table, settled.call);
-    }
     if (settled.call.sevenOut) {
       lastShooter = shooter;
       lastShooterPnl = shooterPnl;
       shooter += 1;
       shooterPnl = 0;
       hits = {};
-      if (!custom) bets = reseedAfterSevenOut(strategyId, table, bets, custom);
     }
     stamped.push(full);
   }
-  puck = puckBefore(rolls.length, puck, puckMarks);
+  const endPuck = puckBefore(rolls.length, puck, puckMarks);
+  if (endPuck.on !== puck.on) {
+    bets = alignBetsToPuck(strategyId, bets, table, endPuck.on, custom);
+  }
+  puck = endPuck;
   return {
     puck,
     bets,
