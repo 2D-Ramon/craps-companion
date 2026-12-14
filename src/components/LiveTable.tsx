@@ -114,7 +114,7 @@ export function LiveTable() {
           <p className={`text-4xl font-semibold leading-none ${last?.total === 7 ? "text-seven" : ""}`}>
             {last ? last.total : "—"}
           </p>
-          <p className="text-xs text-muted">
+          <p className="live-hero-pair text-xs text-muted">
             {last?.a && last?.b ? `${last.a}-${last.b}` : last ? "total only" : ""}
           </p>
         </div>

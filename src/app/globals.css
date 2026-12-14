@@ -63,6 +63,13 @@ button {
   top: 8px;
 }
 
+/* Clear the fixed tab (3rem, plus 2px so a border is not left under it)
+   and the home-indicator safe area, so the expanded felt and Undo / Edit / End
+   can scroll fully above the tab. */
+.shell-main {
+  padding-bottom: calc(3rem + 2px + env(safe-area-inset-bottom));
+}
+
 .pit-card {
   border-radius: 0.9rem;
   border: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
@@ -1744,9 +1751,16 @@ button {
   .live-stats { order: 2; }
   .live-strat { order: 3; }
   .live-dice { order: 4; }
-  .live-glance > .sf-wrap { order: 5; }
+  .live-glance > .sf-wrap {
+    order: 5;
+    /* Dice end near 300 and the tab covers 342–390. The tab is translucent, so
+       a bar parked under it still shows through. Start the block below the
+       screen; scroll brings it up clear of the tab. */
+    margin-top: 6.25rem !important;
+  }
   .live-tail { order: 6; }
-  .live-hero-sub { display: none; }
+  .live-hero-sub,
+  .live-hero-pair { display: none; }
   .live-glance .text-4xl {
     font-size: 1.45rem;
     line-height: 1;

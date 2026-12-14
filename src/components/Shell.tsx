@@ -49,7 +49,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         className={
           practice
             ? "shell-main-practice flex-1 w-full min-h-0"
-            : "flex-1 w-full max-w-lg mx-auto px-3 pb-36 pt-3"
+            : "shell-main flex-1 w-full max-w-lg mx-auto px-3 pt-3"
         }
       >
         {children}
