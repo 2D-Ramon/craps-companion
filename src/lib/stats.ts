@@ -120,66 +120,6 @@ export function usableRolls(rolls: unknown): Roll[] {
   return out;
 }
 
-export type StrategyTotal = {
-  strategyId: string;
-  sessions: number;
-  rolls: number;
-  pnl: number;
-};
-
-export type HistoryTotals = {
-  sessions: number;
-  rolls: number;
-  pnl: number;
-  byStrategy: StrategyTotal[];
-};
-
-/**
- * Lifetime totals and per-strategy aggregates.
- * Always derived from the session list. Nothing is stored beside it.
- */
-export function historyTotals(sessions: readonly unknown[] | null | undefined): HistoryTotals {
-  const byStrategy: StrategyTotal[] = [];
-  const index = new Map<string, StrategyTotal>();
-  let count = 0;
-  let rolls = 0;
-  let pnl = 0;
-  if (!Array.isArray(sessions)) return { sessions: 0, rolls: 0, pnl: 0, byStrategy };
-  for (const item of sessions) {
-    if (!item || typeof item !== "object") continue;
-    const s = item as Partial<Session>;
-    count += 1;
-    const n = Array.isArray(s.rolls) ? s.rolls.length : 0;
-    const p = typeof s.pnl === "number" && Number.isFinite(s.pnl) ? s.pnl : 0;
-    rolls += n;
-    pnl += p;
-    const strategyId = typeof s.strategyId === "string" && s.strategyId ? s.strategyId : "unknown";
-    let row = index.get(strategyId);
-    if (!row) {
-      row = { strategyId, sessions: 0, rolls: 0, pnl: 0 };
-      index.set(strategyId, row);
-      byStrategy.push(row);
-    }
-    row.sessions += 1;
-    row.rolls += n;
-    row.pnl += p;
-  }
-  return { sessions: count, rolls, pnl, byStrategy };
-}
-
-/** Dice stats across every saved session, after unusable rolls are dropped. */
-export function statsFromSessions(sessions: readonly unknown[] | null | undefined): Stats {
-  const rolls: Roll[] = [];
-  if (Array.isArray(sessions)) {
-    for (const item of sessions) {
-      if (!item || typeof item !== "object") continue;
-      const s = item as Partial<Session>;
-      for (const r of usableRolls(s.rolls)) rolls.push(r);
-    }
-  }
-  return computeStats(rolls);
-}
-
 /**
  * Which session the Stats tab charts.
  * Live session when there is one, otherwise the newest saved session.

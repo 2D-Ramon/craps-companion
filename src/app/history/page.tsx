@@ -39,7 +39,9 @@ export default function HistoryPage() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const restoreFocus = useRef<"trigger" | "heading" | null>(null);
+  const restoreFocus = useRef<"trigger" | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusPlan = useRef<{ index: number } | null>(null);
   const list = (Array.isArray(sessions) ? sessions : []).filter(
     (s): s is Session => !!s && typeof s === "object" && typeof s.id === "string" && s.id.length > 0,
   );
@@ -48,15 +50,29 @@ export default function HistoryPage() {
 
   useEffect(() => {
     if (pendingId) return;
+    let target: HTMLElement | null = null;
     if (restoreFocus.current === "trigger") {
       const el = returnFocus.current;
-      if (el?.isConnected) el.focus();
-    } else if (restoreFocus.current === "heading") {
-      headingRef.current?.focus();
+      target = el?.isConnected ? el : null;
+      restoreFocus.current = null;
+      returnFocus.current = null;
+      focusPlan.current = null;
+    } else if (focusPlan.current) {
+      const plan = focusPlan.current;
+      focusPlan.current = null;
+      const rows = list;
+      if (!rows.length) target = headingRef.current;
+      else {
+        const index = plan.index >= rows.length ? rows.length - 1 : plan.index;
+        target = rowRefs.current.get(rows[index].id) ?? headingRef.current;
+      }
     }
-    restoreFocus.current = null;
-    returnFocus.current = null;
-  }, [pendingId, list.length, openId]);
+    if (!target) return;
+    const node = target;
+    queueMicrotask(() => {
+      if (node.isConnected) node.focus();
+    });
+  }, [pendingId, openId, sessions, list]);
 
   function askDelete(id: string, trigger: HTMLElement) {
     returnFocus.current = trigger;
@@ -71,7 +87,9 @@ export default function HistoryPage() {
   function confirmDelete() {
     if (!pendingId) return;
     const id = pendingId;
-    restoreFocus.current = "heading";
+    const index = list.findIndex((s) => s.id === id);
+    focusPlan.current = { index: index < 0 ? 0 : index };
+    restoreFocus.current = null;
     deleteSession(id);
     if (openId === id) setOpenId(null);
     setPendingId(null);
@@ -129,6 +147,10 @@ export default function HistoryPage() {
             <div key={s.id} className="pit-card session-row">
               <button
                 type="button"
+                ref={(node) => {
+                  if (node) rowRefs.current.set(s.id, node);
+                  else rowRefs.current.delete(s.id);
+                }}
                 onClick={() => {
                   if (live) router.push("/live");
                   else setOpenId(s.id);

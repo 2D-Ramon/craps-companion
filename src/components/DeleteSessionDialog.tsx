@@ -49,6 +49,30 @@ export function DeleteSessionDialog({
           event.clientY <= rect.bottom;
         if (!inside) onCancel();
       }}
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusable = [...root.querySelectorAll<HTMLElement>("button, [href], input, select, textarea")].filter(
+          (el) => !el.hasAttribute("disabled") && el.tabIndex !== -1,
+        );
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || !root.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }}
     >
       <h2
         id="delete-session-title"

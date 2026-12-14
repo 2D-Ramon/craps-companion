@@ -22,13 +22,14 @@ import type {
 import { asTotal } from "./dice";
 import { settle } from "./payouts";
 import {
-  deleteSession as removeSession,
+  deleteStoredSession,
   emptyPersist,
+  parsePersist,
   savePersist,
   SESSION_STORAGE_KEY,
   type Persist,
 } from "./sessionPersist";
-import { afterRoll, migrateCustom } from "./strategyEngine";
+import { afterRoll } from "./strategyEngine";
 import {
   applyBuiltinStrategy,
   lookupCustom,
@@ -67,21 +68,7 @@ function uid(): string {
 
 function load(): Persist {
   if (typeof window === "undefined") return emptyPersist();
-  try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return emptyPersist();
-    const p = JSON.parse(raw) as Persist;
-    if (!Array.isArray(p.sessions)) return emptyPersist();
-    return {
-      sessions: p.sessions,
-      activeId: p.activeId ?? null,
-      customStrategies: Array.isArray(p.customStrategies)
-        ? p.customStrategies.map(migrateCustom)
-        : [],
-    };
-  } catch {
-    return emptyPersist();
-  }
+  return parsePersist(localStorage.getItem(SESSION_STORAGE_KEY));
 }
 
 function save(p: Persist) {
@@ -189,6 +176,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const p = load();
     dispatch({ type: "hydrate", data: p });
     setReady(true);
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SESSION_STORAGE_KEY) return;
+      dispatch({ type: "hydrate", data: load() });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const commit = useCallback((next: Persist) => {
@@ -381,15 +377,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commit, data]
   );
 
-  const deleteSession = useCallback(
-    (id: string) => {
-      const next = removeSession(data, id);
-      if (next === data) return;
-      commit(next);
-      if (data.activeId === id) setBanner(null);
-    },
-    [commit, data]
-  );
+  const deleteSession = useCallback((id: string) => {
+    if (typeof window === "undefined") return;
+    const fresh = parsePersist(localStorage.getItem(SESSION_STORAGE_KEY));
+    const next = deleteStoredSession(localStorage, id);
+    dispatch({ type: "replace", data: next });
+    if (fresh.activeId === id) setBanner(null);
+  }, []);
 
   const saveCustom = useCallback(
     (input: Omit<CustomStrategy, "id" | "createdAt">) => {

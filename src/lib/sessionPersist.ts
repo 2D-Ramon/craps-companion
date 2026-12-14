@@ -1,5 +1,6 @@
 import { money, when } from "./format";
 import { strategyLabel } from "./strategies";
+import { migrateCustom } from "./strategyEngine";
 import type { CustomStrategy, Session } from "./types";
 
 /** localStorage key written by the store. History is this record, not a second cache. */
@@ -96,4 +97,39 @@ export function savePersist(
   } catch {
     /* storage blocked */
   }
+}
+
+/** Same shape the store reads from `craps.v1`. */
+export function parsePersist(raw: string | null): Persist {
+  if (!raw) return emptyPersist();
+  try {
+    const p = JSON.parse(raw) as Persist;
+    if (!p || typeof p !== "object" || !Array.isArray(p.sessions)) return emptyPersist();
+    return {
+      sessions: p.sessions,
+      activeId: p.activeId ?? null,
+      customStrategies: Array.isArray(p.customStrategies)
+        ? p.customStrategies.map(migrateCustom)
+        : [],
+    };
+  } catch {
+    return emptyPersist();
+  }
+}
+
+/**
+ * Re-read storage, drop one session id, and write that copy back.
+ * Other sessions, `activeId`, and custom strategies come from the fresh record,
+ * so a stale tab cannot put a session another tab already deleted back on disk
+ * or overwrite a live session that tab is saving.
+ */
+export function deleteStoredSession(
+  storage: { getItem(key: string): string | null; setItem(key: string, value: string): void },
+  id: string,
+): Persist {
+  const fresh = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  const next = deleteSession(fresh, id);
+  if (next === fresh) return fresh;
+  savePersist(storage, next);
+  return next;
 }
