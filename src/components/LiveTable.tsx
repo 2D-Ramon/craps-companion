@@ -71,12 +71,10 @@ export function LiveTable() {
   const shooterLive =
     active.rolls.some((r) => r.shooter === active.shooter) || !active.lastShooter;
   const shooterValue = shooterLive ? active.shooterPnl : active.lastShooterPnl || 0;
-  const lastNet = lastRollNet(
-    active.strategyId,
-    active.table,
-    active.rolls,
-    customStrategies,
-  );
+  const lastNet = lastRollNet(active.strategyId, active.table, active.rolls, customStrategies, {
+    startPuck: active.startPuck,
+    puckMarks: active.puckMarks,
+  });
 
   function saveEdit() {
     if (!last) return;

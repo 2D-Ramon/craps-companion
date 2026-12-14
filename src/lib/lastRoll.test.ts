@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lastRollNet, netFromMarks } from "./lastRoll";
+import { lastRollNet, netFromMarks, replayTable } from "./lastRoll";
 import { emptyBets, settle } from "./payouts";
-import type { CustomStrategy, Roll, TableRules, Total } from "./types";
+import { seedBets } from "./strategies";
+import type { CustomStrategy, Puck, Roll, TableRules, Total } from "./types";
 
 const table: TableRules = {
   min: 10,
@@ -123,4 +124,133 @@ test("odds and a come bet that only travels are not a win or a loss", () => {
 
   // Come 9 flat $10 plus 4x odds $40 pays 3:2 ($60). Net +$70. The travel was not a loss.
   assert.equal(lastRollNet("three-point-molly", table, [roll(6), roll(8), roll(9), roll(9)]), 70);
+});
+
+const pointOn = (point: 4 | 5 | 6 | 8 | 9 | 10): Puck => ({ on: true, point });
+
+/** Pass with odds, point bets, and a press on the 6. Point bets stay off until a roll sets the point. */
+function pressMix(): CustomStrategy {
+  const bet = (
+    id: string,
+    kind: CustomStrategy["comeout"][number]["kind"],
+    phase: "comeout" | "point",
+    number?: 4 | 5 | 6 | 8 | 9 | 10,
+    odds = false,
+  ): CustomStrategy["comeout"][number] => ({
+    id,
+    kind,
+    phase,
+    workingComeout: false,
+    odds,
+    units: 1,
+    number,
+  });
+  return {
+    id: "custom-qa",
+    name: "Press mix",
+    createdAt: 1,
+    instructions: [],
+    comeout: [bet("pass", "pass", "comeout", undefined, true)],
+    point: [
+      bet("p6", "place", "point", 6),
+      bet("p8", "place", "point", 8),
+      bet("b5", "buy", "point", 5),
+      bet("l10", "lay", "point", 10),
+      bet("field", "field", "point"),
+    ],
+    rules: [
+      {
+        id: "r1",
+        when: { kind: "hit", number: 6 },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  };
+}
+
+test("place 6 and 8 opened on a point pays the 6", () => {
+  const start = pointOn(4);
+  const bets = seedBets("place-68", table, null, false);
+  const hit = settle(bets, start, roll(6), table);
+  assert.equal(hit.delta, 14);
+  assert.equal(lastRollNet("place-68", table, [roll(6)], [], { startPuck: start }), hit.delta);
+  assert.equal(lastRollNet("place-68", table, [roll(6)]), 0);
+});
+
+test("don't pass opened on a point wins the seven-out", () => {
+  const start = pointOn(5);
+  const bets = seedBets("dont-pass", table, null, false);
+  assert.equal(bets.dont, 10);
+  assert.equal(bets.dontOdds, 0);
+  const out = settle(bets, start, roll(7), table);
+  assert.equal(out.delta, 10);
+  assert.equal(lastRollNet("dont-pass", table, [roll(7)], [], { startPuck: start }), out.delta);
+  assert.equal(lastRollNet("dont-pass", table, [roll(7)]), -10);
+});
+
+test("a press plan opened on a point loses the pass on a seven", () => {
+  const custom = pressMix();
+  const start = pointOn(5);
+  const bets = seedBets(custom.id, table, custom, false);
+  assert.equal(bets.pass, 10);
+  assert.equal(bets.place[6] ?? 0, 0);
+  assert.equal(bets.field, 0);
+  const out = settle(bets, start, roll(7), table);
+  assert.equal(out.delta, -10);
+  assert.equal(out.marks.some((m) => m.spot === "pass" && m.effect === "lost"), true);
+  assert.equal(
+    lastRollNet(custom.id, table, [roll(7)], [custom], { startPuck: start }),
+    out.delta,
+  );
+  assert.equal(lastRollNet(custom.id, table, [roll(7)], [custom]), 10);
+});
+
+test("undo and edit keep a session that started with the point on", () => {
+  const start = pointOn(4);
+  const origin = { startPuck: start };
+  const sixThenNine = [roll(6), roll(9)];
+  const played = replayTable({ strategyId: "place-68", table, rolls: sixThenNine, ...origin });
+  assert.equal(played.lastNet, 0);
+  assert.deepEqual(played.puck, start);
+
+  const undone = replayTable({
+    strategyId: "place-68",
+    table,
+    rolls: sixThenNine.slice(0, -1),
+    ...origin,
+  });
+  assert.equal(undone.lastNet, 14);
+  assert.deepEqual(undone.puck, start);
+  const asComeout = replayTable({ strategyId: "place-68", table, rolls: [roll(6)] });
+  assert.equal(asComeout.puck.on && asComeout.puck.point, 6);
+
+  const edited = replayTable({
+    strategyId: "place-68",
+    table,
+    rolls: [roll(11), roll(7)],
+    ...origin,
+  });
+  assert.equal(edited.lastNet, -24);
+  assert.deepEqual(edited.puck, { on: false });
+  const prior = replayTable({ strategyId: "place-68", table, rolls: [roll(11)], ...origin });
+  assert.equal(prior.lastNet, 0);
+  assert.deepEqual(prior.puck, start);
+});
+
+test("a manual puck correction is part of the replay", () => {
+  const off = lastRollNet("place-68", table, [roll(4), roll(6)], [], {
+    puckMarks: [{ atRoll: 1, puck: { on: false } }],
+  });
+  assert.equal(off, 0);
+  assert.equal(lastRollNet("place-68", table, [roll(4), roll(6)]), 14);
+
+  const afterUndo = replayTable({
+    strategyId: "place-68",
+    table,
+    rolls: [roll(4)],
+    puckMarks: [{ atRoll: 1, puck: { on: false } }],
+  });
+  assert.equal(afterUndo.lastNet, 0);
+  assert.deepEqual(afterUndo.puck, { on: false });
 });

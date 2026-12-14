@@ -1,4 +1,4 @@
-import type { CustomStrategy, Puck, Roll, StrategyId, TableRules } from "./types";
+import type { CustomStrategy, OpenBets, Puck, PuckMark, Roll, StrategyId, TableRules } from "./types";
 import { settle, type SettleMark } from "./payouts";
 import { afterRoll, type HitMap } from "./strategyEngine";
 import {
@@ -26,34 +26,78 @@ export function netFromMarks(marks: readonly SettleMark[]): number {
   return net;
 }
 
+export type RollOrigin = {
+  /** Puck at buy-in. Omitted means come-out, which is also how older saves replay. */
+  startPuck?: Puck;
+  /** Manual puck corrections. A mark replaces the puck before that roll index. */
+  puckMarks?: readonly PuckMark[];
+};
+
+export type TableReplay = {
+  puck: Puck;
+  bets: OpenBets;
+  pnl: number;
+  shooterPnl: number;
+  shooter: number;
+  rolls: Roll[];
+  /** Settle delta of the latest roll, or null when nothing has been rolled. */
+  lastNet: number | null;
+  hits: HitMap;
+  lastShooter?: number;
+  lastShooterPnl?: number;
+};
+
+function puckBefore(
+  index: number,
+  derived: Puck,
+  marks: readonly PuckMark[] | undefined,
+): Puck {
+  if (!marks) return derived;
+  let chosen: Puck | undefined;
+  for (const mark of marks) {
+    if (mark.atRoll === index) chosen = mark.puck;
+  }
+  return chosen ?? derived;
+}
+
 /**
- * The active strategy's net for the most recent roll.
+ * Replay the rolls the way the live table settles them.
  *
- * Replayed from the roll list the same way undo and edit-last-roll rebuild
- * the table: come-out seed, then each roll's settle, then the strategy.
- * Returns null when the session has no rolls yet — the table shows a dash.
- * A seven-out still has a roll, so the box shows that roll's loss even
- * though the next shooter has not thrown.
+ * Bets start from the same seed buy-in uses (come-out list, even when the
+ * puck is already on). The puck starts at `startPuck`, then each manual
+ * correction, then whatever the roll itself did. Undo and edit-last-roll
+ * use this, so a session that opened on a point stays on that point.
  */
-export function lastRollNet(
-  strategyId: StrategyId,
-  table: TableRules,
-  rolls: readonly Roll[],
-  customs: CustomStrategy[] = [],
-): number | null {
-  if (rolls.length === 0) return null;
+export function replayTable(input: {
+  strategyId: StrategyId;
+  table: TableRules;
+  rolls: readonly Roll[];
+  customs?: CustomStrategy[];
+  startPuck?: Puck;
+  puckMarks?: readonly PuckMark[];
+}): TableReplay {
+  const { strategyId, table, rolls, customs = [], startPuck, puckMarks } = input;
   const custom = lookupCustom(strategyId, customs);
-  let puck: Puck = { on: false };
+  let puck: Puck = startPuck ?? { on: false };
   let bets = seedBets(strategyId, table, custom, false);
+  let pnl = 0;
+  let shooterPnl = 0;
   let shooter = 1;
   let hits: HitMap = {};
-  let last = 0;
-  for (const r of rolls) {
+  let lastShooter: number | undefined;
+  let lastShooterPnl: number | undefined;
+  let lastNet: number | null = null;
+  const stamped: Roll[] = [];
+  for (let i = 0; i < rolls.length; i++) {
+    const r = rolls[i];
+    puck = puckBefore(i, puck, puckMarks);
     const full: Roll = { ...r, shooter };
     const before = puck;
     const settled = settle(bets, puck, full, table);
-    last = netFromMarks(settled.marks);
+    lastNet = settled.delta;
     bets = settled.bets;
+    pnl += settled.delta;
+    shooterPnl += settled.delta;
     puck = settled.call.puck;
     if (custom) {
       const stepped = afterRoll(custom, table, bets, before, settled.call, full, hits);
@@ -63,10 +107,44 @@ export function lastRollNet(
       bets = applyBuiltinStrategy(strategyId, bets, table, settled.call);
     }
     if (settled.call.sevenOut) {
+      lastShooter = shooter;
+      lastShooterPnl = shooterPnl;
       shooter += 1;
+      shooterPnl = 0;
       hits = {};
       if (!custom) bets = reseedAfterSevenOut(strategyId, table, bets, custom);
     }
+    stamped.push(full);
   }
-  return last;
+  puck = puckBefore(rolls.length, puck, puckMarks);
+  return {
+    puck,
+    bets,
+    pnl,
+    shooterPnl,
+    shooter,
+    rolls: stamped,
+    lastNet,
+    hits,
+    lastShooter,
+    lastShooterPnl,
+  };
+}
+
+/**
+ * The active strategy's net for the most recent roll.
+ *
+ * This is `settle`'s delta for that roll: paid wins minus lost stakes.
+ * Returns null when the session has no rolls yet — the table shows a dash.
+ * A seven-out still has a roll, so the box shows that roll's loss even
+ * though the next shooter has not thrown.
+ */
+export function lastRollNet(
+  strategyId: StrategyId,
+  table: TableRules,
+  rolls: readonly Roll[],
+  customs: CustomStrategy[] = [],
+  origin: RollOrigin = {},
+): number | null {
+  return replayTable({ strategyId, table, rolls, customs, ...origin }).lastNet;
 }
