@@ -6,6 +6,7 @@ import { StrategyFelt } from "@/components/StrategyFelt";
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { money } from "@/lib/format";
+import { lastRollNet } from "@/lib/lastRoll";
 import { workingAmount } from "@/lib/payouts";
 import { puckLabel } from "@/lib/puck";
 import { coachLine } from "@/lib/coach";
@@ -70,6 +71,12 @@ export function LiveTable() {
   const shooterLive =
     active.rolls.some((r) => r.shooter === active.shooter) || !active.lastShooter;
   const shooterValue = shooterLive ? active.shooterPnl : active.lastShooterPnl || 0;
+  const lastNet = lastRollNet(
+    active.strategyId,
+    active.table,
+    active.rolls,
+    customStrategies,
+  );
 
   function saveEdit() {
     if (!last) return;
@@ -123,13 +130,20 @@ export function LiveTable() {
           title="Bank plus chips on the table"
         />
         <Stat
-          className="col-span-3"
+          className="col-span-2 min-w-0 live-stat-pnl"
           label={shooterLive ? "Shooter" : "Last shooter"}
           value={money(shooterValue, true)}
           tone={shooterValue >= 0 ? "win" : "loss"}
         />
         <Stat
-          className="col-span-3"
+          className="col-span-2 min-w-0 live-stat-pnl"
+          label="Last roll"
+          value={lastNet == null ? "—" : money(lastNet, true)}
+          tone={lastNet != null && lastNet !== 0 ? (lastNet > 0 ? "win" : "loss") : undefined}
+          title="Net paid minus lost on the last roll. A press or a new bet is not part of this."
+        />
+        <Stat
+          className="col-span-2 min-w-0 live-stat-pnl"
           label="Overall"
           value={money(overall, true)}
           tone={overall >= 0 ? "win" : "loss"}
@@ -314,6 +328,7 @@ function Stat({
   return (
     <div
       title={title}
+      data-stat={label}
       className={`live-stat rounded-xl bg-black/30 border border-gold/15 px-3 py-2.5 ${className}`}
     >
       <p className="text-[10px] uppercase tracking-widest text-muted">{label}</p>

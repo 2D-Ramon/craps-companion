@@ -1734,6 +1734,9 @@ button {
     display: flex;
     flex-direction: column;
   }
+  .live-glance > * {
+    margin-bottom: 0 !important;
+  }
   .live-glance > * + * {
     margin-top: 0.25rem !important;
   }
@@ -1764,6 +1767,7 @@ button {
   }
   .live-dice .space-y-3 > :not([hidden]) ~ :not([hidden]) {
     margin-top: 0.2rem;
+    margin-bottom: 0;
   }
   .live-dice button[aria-label^="Die"] {
     height: 2.75rem;
@@ -1774,6 +1778,39 @@ button {
   .sf-toggle {
     min-height: 0;
     padding: 3px 8px;
+  }
+}
+
+/* Shooter / last roll / overall stay on one row from 320px up. */
+.live-stat-pnl {
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+.live-stat-pnl > p:first-child {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.live-stat-pnl > p:last-child {
+  font-size: 1.05rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .live-stats {
+    gap: 0.35rem;
+  }
+  .live-stat-pnl {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+  }
+  .live-stat-pnl > p:first-child {
+    font-size: 8px;
+    letter-spacing: 0.04em;
+  }
+  .live-stat-pnl > p:last-child {
+    font-size: 0.95rem;
   }
 }
 
