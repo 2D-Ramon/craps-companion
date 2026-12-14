@@ -127,6 +127,12 @@ export type OpenBets = {
   comeOddsOn: Partial<Record<Box, number>>;
 };
 
+/** Manual puck correction in force before the roll at `atRoll`. */
+export type PuckMark = {
+  atRoll: number;
+  puck: Puck;
+};
+
 export type Session = {
   id: string;
   casino: string;
@@ -139,6 +145,10 @@ export type Session = {
   table: TableRules;
   strategyId: StrategyId;
   puck: Puck;
+  /** Puck at buy-in. Older saves omit it and are treated as come-out. */
+  startPuck?: Puck;
+  /** "Set the puck" corrections. The one at `rolls.length` is the current puck. */
+  puckMarks?: PuckMark[];
   rolls: Roll[];
   shooter: number;
   pnl: number;
