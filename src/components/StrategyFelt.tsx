@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { chipLookFor } from "@/components/ChipDisc";
 import {
   cueLine,
-  cuesForRoll,
+  presentRoll,
   layoutGapNote,
   layoutSummary,
   leavingAmounts,
@@ -129,8 +129,9 @@ export function StrategyFelt({
       return;
     }
 
-    const nextCues = cuesForRoll(previous.bets, bets, previous.puck, last, table);
-    const text = cueLine(nextCues, previous.bets, bets);
+    const presented = presentRoll(previous.bets, bets, previous.puck, last, table);
+    const nextCues = presented.cues;
+    const text = cueLine(nextCues, previous.bets, bets, presented.marks);
     setLine(text);
     if (prefersReducedMotion()) {
       setCues({});
@@ -149,6 +150,8 @@ export function StrategyFelt({
   const summary = layoutSummary(bets, puck);
   const gap = layoutGapNote(custom);
   const lastTotal = last?.total ?? null;
+  const hardHit =
+    last?.a != null && last?.b != null && last.a === last.b ? last.total : null;
 
   function toggle() {
     userSet.current = true;
@@ -268,7 +271,7 @@ export function StrategyFelt({
               </div>
               <div className="sf-hard" title="Hardways are not in the live strategy engine">
                 {HARDWAYS.map((n) => (
-                  <div key={n} className={`sf-hard-cell ${lastTotal === n ? "is-hit" : ""}`}>
+                  <div key={n} className={`sf-hard-cell ${hardHit === n ? "is-hit" : ""}`}>
                     <span>H{n}</span>
                     <span className="sf-hard-pay">{n === 4 || n === 10 ? "7-1" : "9-1"}</span>
                   </div>
@@ -280,7 +283,7 @@ export function StrategyFelt({
       ) : null}
 
       {line ? (
-        <p className={open ? "sf-note" : "sr-only"} aria-live="polite">
+        <p className={open ? "sf-note" : "sf-live"} aria-live="polite">
           {line}
         </p>
       ) : null}

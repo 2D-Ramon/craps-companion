@@ -3,11 +3,12 @@ import test from "node:test";
 import {
   cueLine,
   cuesForRoll,
+  cuesFromMarks,
   layoutGapNote,
   snapshotBets,
   spotAmount,
 } from "./feltMotion";
-import { emptyBets, settle } from "./payouts";
+import { emptyBets, layPays, settle } from "./payouts";
 import {
   applyBuiltinStrategy,
   reseedAfterSevenOut,
@@ -137,7 +138,41 @@ test("a place hit that the strategy presses reads as pressed, from the engine", 
   assert.equal(cues["place:6"], "pressed");
   assert.equal(spotAmount(next, "place:6"), 24);
   assert.equal(beforePress.place[6], 12);
-  assert.match(cueLine(cues, beforePress, next), /Place 6 pressed to \$24/);
+  assert.match(cueLine(cues, beforePress, next, won.marks), /Place 6 paid \$14, pressed to \$24/);
+});
+
+test("a paid cue shows the win settle added, not the stake", () => {
+  const odds = emptyBets();
+  odds.pass = 15;
+  odds.passOdds = 30;
+  const made = settle(odds, { on: true, point: 4 }, roll(4), table);
+  assert.equal(made.delta, 15 + 60);
+  assert.equal(made.marks.find((m) => m.spot === "passOdds")?.win, 60);
+  const afterOdds = snapshotBets(made.bets);
+  const oddsLine = cueLine(
+    cuesFromMarks(odds, made.bets, afterOdds, made.marks),
+    odds,
+    afterOdds,
+    made.marks,
+  );
+  assert.match(oddsLine, /Odds paid \$60/);
+  assert.doesNotMatch(oddsLine, /Odds paid \$30/);
+
+  const lay = emptyBets();
+  lay.lay = { 10: 10 };
+  const seven = settle(lay, { on: true, point: 6 }, roll(7), table);
+  assert.equal(layPays(10, 10), 4);
+  assert.equal(seven.marks.find((m) => m.spot === "lay:10")?.win, 4);
+  assert.equal(seven.delta, 4);
+  const afterLay = snapshotBets(seven.bets);
+  const layLine = cueLine(
+    cuesFromMarks(lay, seven.bets, afterLay, seven.marks),
+    lay,
+    afterLay,
+    seven.marks,
+  );
+  assert.match(layLine, /Lay 10 paid \$4/);
+  assert.doesNotMatch(layLine, /Lay 10 paid \$10/);
 });
 
 test("Three Point Molly come bets move and pay the way settle already does", () => {

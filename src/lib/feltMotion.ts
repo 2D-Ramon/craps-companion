@@ -104,8 +104,31 @@ export function cuesForRoll(
   roll: Roll,
   table: TableRules,
 ): Partial<Record<string, ChipCue>> {
+  return presentRoll(before, after, puckBefore, roll, table).cues;
+}
+
+/** Cues plus the settlement marks, including the win settle actually added. */
+export function presentRoll(
+  before: OpenBets,
+  after: OpenBets,
+  puckBefore: Puck,
+  roll: Roll,
+  table: TableRules,
+): { cues: Partial<Record<string, ChipCue>>; marks: SettleMark[] } {
   const { bets: settled, marks } = settle(before, puckBefore, roll, table);
-  return cuesFromMarks(before, settled, after, marks);
+  return { cues: cuesFromMarks(before, settled, after, marks), marks };
+}
+
+function paidWin(marks: SettleMark[] | undefined, spot: string): number | undefined {
+  if (!marks) return undefined;
+  let sum = 0;
+  let found = false;
+  for (const mark of marks) {
+    if (mark.spot !== spot || mark.effect !== "paid" || mark.win == null) continue;
+    sum += mark.win;
+    found = true;
+  }
+  return found ? sum : undefined;
 }
 
 export function cuesFromMarks(
@@ -164,11 +187,12 @@ const CUE_RANK: Record<ChipCue, number> = {
   down: 5,
 };
 
-/** One line for the roll that just happened. Amounts are the engine's, not a new payout. */
+/** One line for the roll that just happened. A paid amount is the win settle added. */
 export function cueLine(
   cues: Partial<Record<string, ChipCue>>,
   before: OpenBets,
   after: OpenBets,
+  marks?: SettleMark[],
 ): string {
   return Object.entries(cues)
     .filter((entry): entry is [string, ChipCue] => Boolean(entry[1]))
@@ -177,9 +201,13 @@ export function cueLine(
       const label = spotLabel(spot);
       const now = spotAmount(after, spot);
       const was = spotAmount(before, spot);
-      if (cue === "pressed") return `${label} pressed to $${Math.round(now)}`;
-      if (cue === "paid" && now > 0) return `${label} paid`;
-      if (cue === "paid") return `${label} paid $${Math.round(was)}`;
+      const win = paidWin(marks, spot);
+      if (cue === "pressed") {
+        return win != null
+          ? `${label} paid $${Math.round(win)}, pressed to $${Math.round(now)}`
+          : `${label} pressed to $${Math.round(now)}`;
+      }
+      if (cue === "paid") return `${label} paid $${Math.round(win ?? was)}`;
       if (cue === "lost" && now > 0) return `${label} lost, up again $${Math.round(now)}`;
       if (cue === "lost") return `${label} lost`;
       if (cue === "moved") return `${label} $${Math.round(now)}`;

@@ -90,7 +90,7 @@ export function LiveTable() {
         </button>
       )}
 
-      <div className="flex items-start justify-between gap-3">
+      <div className="live-hero flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-widest text-muted">
             {active.puck.on ? "Puck on" : "Puck off"}
@@ -98,7 +98,7 @@ export function LiveTable() {
           <p className="font-[family-name:var(--font-display)] text-4xl text-gold leading-none">
             {puckLabel(active.puck)}
           </p>
-          <p className="text-sm text-muted mt-1">
+          <p className="live-hero-sub text-sm text-muted mt-1">
             Shooter {active.shooter} · {active.rolls.length}/200
           </p>
         </div>
@@ -113,7 +113,7 @@ export function LiveTable() {
         </div>
       </div>
 
-      <div className="grid grid-cols-6 gap-2">
+      <div className="live-stats grid grid-cols-6 gap-2">
         <Stat className="col-span-2" label="Working" value={money(working)} />
         <Stat className="col-span-2" label="Bank" value={money(bank)} />
         <Stat
@@ -136,7 +136,7 @@ export function LiveTable() {
           title="Total stack minus buy-in"
         />
       </div>
-      <p className="text-xs text-muted px-1 -mt-2">
+      <p className="live-strat text-xs text-muted px-1 -mt-2">
         {strategyLabel(active.strategyId, customStrategies)}
       </p>
 
@@ -150,8 +150,11 @@ export function LiveTable() {
         />
       ) : null}
 
-      <DicePad onPair={addPair} onTotal={addTotal} disabled={active.rolls.length >= 200} />
+      <div className="live-dice">
+        <DicePad onPair={addPair} onTotal={addTotal} disabled={active.rolls.length >= 200} />
+      </div>
 
+      <div className="live-tail space-y-4">
       <div className="grid grid-cols-3 gap-2">
         <button type="button" onClick={undo} className="pit-btn h-12">
           Undo
@@ -289,6 +292,7 @@ export function LiveTable() {
             ))}
           </div>
         )}
+      </div>
       </div>
     </div>
   );
