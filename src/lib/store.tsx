@@ -21,6 +21,13 @@ import type {
 } from "./types";
 import { asTotal } from "./dice";
 import { settle } from "./payouts";
+import {
+  deleteSession as removeSession,
+  emptyPersist,
+  savePersist,
+  SESSION_STORAGE_KEY,
+  type Persist,
+} from "./sessionPersist";
 import { afterRoll, migrateCustom } from "./strategyEngine";
 import {
   applyBuiltinStrategy,
@@ -29,14 +36,7 @@ import {
   seedBets,
 } from "./strategies";
 
-const KEY = "craps.v1";
 const MAX_LIVE = 200;
-
-type Persist = {
-  sessions: Session[];
-  activeId: string | null;
-  customStrategies: CustomStrategy[];
-};
 
 type StartInput = {
   casino: string;
@@ -65,14 +65,10 @@ function uid(): string {
   return `s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function emptyPersist(): Persist {
-  return { sessions: [], activeId: null, customStrategies: [] };
-}
-
 function load(): Persist {
   if (typeof window === "undefined") return emptyPersist();
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return emptyPersist();
     const p = JSON.parse(raw) as Persist;
     if (!Array.isArray(p.sessions)) return emptyPersist();
@@ -89,11 +85,8 @@ function load(): Persist {
 }
 
 function save(p: Persist) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p));
-  } catch {
-    /* storage blocked */
-  }
+  if (typeof window === "undefined") return;
+  savePersist(localStorage, p);
 }
 
 function dollarsFromGoal(g: Goal | null, buyIn: number, unit: number, elapsedMin: number): number | null {
@@ -178,6 +171,7 @@ type Store = {
   replaceLast: (a: Die | null, b: Die | null, total: Total) => void;
   setPuck: (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => void;
   resume: (id: string) => void;
+  deleteSession: (id: string) => void;
   saveCustom: (input: Omit<CustomStrategy, "id" | "createdAt">) => string;
   deleteCustom: (id: string) => void;
   goalBanner: string | null;
@@ -387,6 +381,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commit, data]
   );
 
+  const deleteSession = useCallback(
+    (id: string) => {
+      const next = removeSession(data, id);
+      if (next === data) return;
+      commit(next);
+      if (data.activeId === id) setBanner(null);
+    },
+    [commit, data]
+  );
+
   const saveCustom = useCallback(
     (input: Omit<CustomStrategy, "id" | "createdAt">) => {
       const id = `custom-${uid()}`;
@@ -430,6 +434,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     replaceLast,
     setPuck,
     resume,
+    deleteSession,
     saveCustom,
     deleteCustom,
     goalBanner: banner,

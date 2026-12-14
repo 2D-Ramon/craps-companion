@@ -1,6 +1,6 @@
 import { EXPECTED_TOTAL, PAIR_GROUPS, isHard } from "./dice";
 import { applyRoll } from "./puck";
-import type { Puck, Roll, Total } from "./types";
+import type { Puck, Roll, Session, Total } from "./types";
 
 export type Stats = {
   n: number;
@@ -105,4 +105,93 @@ export function computeStats(rolls: Roll[]): Stats {
 
 export function windowRolls(rolls: Roll[], n: number): Roll[] {
   return n <= 0 ? rolls : rolls.slice(-n);
+}
+
+/** Rolls the dice board can count. Old or broken saved rows are skipped. */
+export function usableRolls(rolls: unknown): Roll[] {
+  if (!Array.isArray(rolls)) return [];
+  const out: Roll[] = [];
+  for (const r of rolls) {
+    if (!r || typeof r !== "object") continue;
+    const total = (r as Roll).total;
+    if (typeof total !== "number" || !Number.isInteger(total) || total < 2 || total > 12) continue;
+    out.push(r as Roll);
+  }
+  return out;
+}
+
+export type StrategyTotal = {
+  strategyId: string;
+  sessions: number;
+  rolls: number;
+  pnl: number;
+};
+
+export type HistoryTotals = {
+  sessions: number;
+  rolls: number;
+  pnl: number;
+  byStrategy: StrategyTotal[];
+};
+
+/**
+ * Lifetime totals and per-strategy aggregates.
+ * Always derived from the session list. Nothing is stored beside it.
+ */
+export function historyTotals(sessions: readonly unknown[] | null | undefined): HistoryTotals {
+  const byStrategy: StrategyTotal[] = [];
+  const index = new Map<string, StrategyTotal>();
+  let count = 0;
+  let rolls = 0;
+  let pnl = 0;
+  if (!Array.isArray(sessions)) return { sessions: 0, rolls: 0, pnl: 0, byStrategy };
+  for (const item of sessions) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Partial<Session>;
+    count += 1;
+    const n = Array.isArray(s.rolls) ? s.rolls.length : 0;
+    const p = typeof s.pnl === "number" && Number.isFinite(s.pnl) ? s.pnl : 0;
+    rolls += n;
+    pnl += p;
+    const strategyId = typeof s.strategyId === "string" && s.strategyId ? s.strategyId : "unknown";
+    let row = index.get(strategyId);
+    if (!row) {
+      row = { strategyId, sessions: 0, rolls: 0, pnl: 0 };
+      index.set(strategyId, row);
+      byStrategy.push(row);
+    }
+    row.sessions += 1;
+    row.rolls += n;
+    row.pnl += p;
+  }
+  return { sessions: count, rolls, pnl, byStrategy };
+}
+
+/** Dice stats across every saved session, after unusable rolls are dropped. */
+export function statsFromSessions(sessions: readonly unknown[] | null | undefined): Stats {
+  const rolls: Roll[] = [];
+  if (Array.isArray(sessions)) {
+    for (const item of sessions) {
+      if (!item || typeof item !== "object") continue;
+      const s = item as Partial<Session>;
+      for (const r of usableRolls(s.rolls)) rolls.push(r);
+    }
+  }
+  return computeStats(rolls);
+}
+
+/**
+ * Which session the Stats tab charts.
+ * Live session when there is one, otherwise the newest saved session.
+ * Empty rolls (or corrupt rolls) yield null so the page can show its empty state.
+ */
+export function sessionForStats(
+  active: Session | null | undefined,
+  sessions: readonly Session[] | null | undefined,
+): Session | null {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const chosen = active ?? list[0] ?? null;
+  if (!chosen || typeof chosen !== "object") return null;
+  if (!usableRolls(chosen.rolls).length) return null;
+  return chosen;
 }

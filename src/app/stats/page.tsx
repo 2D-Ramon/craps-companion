@@ -2,14 +2,17 @@
 
 import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
-import { pct } from "@/lib/format";
-import { computeStats } from "@/lib/stats";
+import { money, pct } from "@/lib/format";
+import { strategyLabel } from "@/lib/strategies";
+import { computeStats, historyTotals, sessionForStats, usableRolls } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 
 export default function StatsPage() {
-  const { active, sessions } = useStore();
-  const session = active ?? sessions[0];
-  if (!session || !session.rolls.length) {
+  const { active, sessions, customStrategies } = useStore();
+  const session = sessionForStats(active, sessions);
+  const totals = historyTotals(sessions);
+  const rolls = session ? usableRolls(session.rolls) : [];
+  if (!session || !rolls.length) {
     return (
       <div className="empty-help">
         <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">Stats</h1>
@@ -20,7 +23,11 @@ export default function StatsPage() {
       </div>
     );
   }
-  const s = computeStats(session.rolls);
+  const s = computeStats(rolls);
+  const strategy =
+    typeof session.strategyId === "string"
+      ? strategyLabel(session.strategyId, customStrategies)
+      : "Unknown strategy";
   const avg =
     s.rollsPerShooter.length > 0
       ? (s.rollsPerShooter.reduce((a, b) => a + b, 0) / s.rollsPerShooter.length).toFixed(1)
@@ -30,15 +37,42 @@ export default function StatsPage() {
     <div className="space-y-5">
       <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">Stats</h1>
       <p className="text-sm text-muted">
-        {session.rolls.length} rolls · {s.sevenOuts} seven-outs · {s.pointsMade} points made · {avg}{" "}
-        rolls/shooter
+        {session.casino || "Table"} · {strategy} · {rolls.length} rolls · {s.sevenOuts} seven-outs ·{" "}
+        {s.pointsMade} points made · {avg} rolls/shooter
       </p>
 
-      <GlancePercents rolls={session.rolls} windowSize={90} />
+      <section>
+        <h2 className="text-sm font-semibold mb-2">All sessions</h2>
+        <div className="flex justify-between gap-2 text-sm bg-black/25 rounded-lg px-3 py-2">
+          <span>
+            Overall <span className="text-muted">· {totals.sessions}</span>
+          </span>
+          <span className={totals.pnl >= 0 ? "text-win" : "text-danger"}>{money(totals.pnl, true)}</span>
+        </div>
+        <div className="space-y-1 mt-1">
+          {totals.byStrategy.map((row) => (
+            <div
+              key={row.strategyId}
+              className="flex justify-between gap-2 text-sm bg-black/25 rounded-lg px-3 py-2"
+            >
+              <span className="truncate">
+                {row.strategyId === "unknown"
+                  ? "Unknown strategy"
+                  : strategyLabel(row.strategyId, customStrategies)}
+              </span>
+              <span className={`shrink-0 ${row.pnl >= 0 ? "text-win" : "text-danger"}`}>
+                {row.sessions} · {money(row.pnl, true)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <GlancePercents rolls={rolls} windowSize={90} />
 
       <div>
         <p className="text-[11px] uppercase tracking-widest text-muted mb-2">Last 21</p>
-        <RollStrip rolls={session.rolls} n={21} withPuck />
+        <RollStrip rolls={rolls} n={21} withPuck />
       </div>
 
       <section>
