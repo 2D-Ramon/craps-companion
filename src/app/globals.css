@@ -63,6 +63,13 @@ button {
   top: 8px;
 }
 
+/* Clear the fixed tab (3rem, plus 2px so a border is not left under it)
+   and the home-indicator safe area, so the expanded felt and Undo / Edit / End
+   can scroll fully above the tab. */
+.shell-main {
+  padding-bottom: calc(3rem + 2px + env(safe-area-inset-bottom));
+}
+
 .pit-card {
   border-radius: 0.9rem;
   border: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
@@ -1789,6 +1796,9 @@ button {
     display: flex;
     flex-direction: column;
   }
+  .live-glance > * {
+    margin-bottom: 0 !important;
+  }
   .live-glance > * + * {
     margin-top: 0.25rem !important;
   }
@@ -1796,9 +1806,16 @@ button {
   .live-stats { order: 2; }
   .live-strat { order: 3; }
   .live-dice { order: 4; }
-  .live-glance > .sf-wrap { order: 5; }
+  .live-glance > .sf-wrap {
+    order: 5;
+    /* Dice end near 300 and the tab covers 342–390. The tab is translucent, so
+       a bar parked under it still shows through. Start the block below the
+       screen; scroll brings it up clear of the tab. */
+    margin-top: 6.25rem !important;
+  }
   .live-tail { order: 6; }
-  .live-hero-sub { display: none; }
+  .live-hero-sub,
+  .live-hero-pair { display: none; }
   .live-glance .text-4xl {
     font-size: 1.45rem;
     line-height: 1;
@@ -1819,6 +1836,7 @@ button {
   }
   .live-dice .space-y-3 > :not([hidden]) ~ :not([hidden]) {
     margin-top: 0.2rem;
+    margin-bottom: 0;
   }
   .live-dice button[aria-label^="Die"] {
     height: 2.75rem;
@@ -1829,6 +1847,39 @@ button {
   .sf-toggle {
     min-height: 0;
     padding: 3px 8px;
+  }
+}
+
+/* Shooter / last roll / overall stay on one row from 320px up. */
+.live-stat-pnl {
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+.live-stat-pnl > p:first-child {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.live-stat-pnl > p:last-child {
+  font-size: 1.05rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .live-stats {
+    gap: 0.35rem;
+  }
+  .live-stat-pnl {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+  }
+  .live-stat-pnl > p:first-child {
+    font-size: 8px;
+    letter-spacing: 0.04em;
+  }
+  .live-stat-pnl > p:last-child {
+    font-size: 0.95rem;
   }
 }
 

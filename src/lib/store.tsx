@@ -20,6 +20,7 @@ import type {
   Total,
 } from "./types";
 import { asTotal } from "./dice";
+import { replayTable } from "./lastRoll";
 import { settle } from "./payouts";
 import {
   deleteStoredSession,
@@ -95,48 +96,27 @@ function seedFor(id: StrategyId, table: TableRules, customs: CustomStrategy[]) {
 }
 
 function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Session {
-  const custom = lookupCustom(base.strategyId, customs);
-  let puck = { on: false } as Session["puck"];
-  let bets = seedBets(base.strategyId, base.table, custom, false);
-  let pnl = 0;
-  let shooterPnl = 0;
-  let shooter = 1;
-  let hits: Partial<Record<4 | 5 | 6 | 8 | 9 | 10, number>> = {};
-  const stamped: Roll[] = [];
-  for (const r of rolls) {
-    const full = { ...r, shooter };
-    const before = puck;
-    const { bets: nb, delta, call } = settle(bets, puck, full, base.table);
-    bets = nb;
-    pnl += delta;
-    shooterPnl += delta;
-    puck = call.puck;
-    if (custom) {
-      const stepped = afterRoll(custom, base.table, bets, before, call, full, hits);
-      bets = stepped.bets;
-      hits = stepped.hits;
-    } else {
-      bets = applyBuiltinStrategy(base.strategyId, bets, base.table, call);
-    }
-    if (call.sevenOut) {
-      shooter += 1;
-      shooterPnl = 0;
-      hits = {};
-      if (!custom) {
-        bets = reseedAfterSevenOut(base.strategyId, base.table, bets, custom);
-      }
-    }
-    stamped.push(full);
-  }
+  const played = replayTable({
+    strategyId: base.strategyId,
+    table: base.table,
+    rolls,
+    customs,
+    startPuck: base.startPuck,
+    puckMarks: base.puckMarks,
+  });
   return {
     ...base,
-    rolls: stamped,
-    puck,
-    bets,
-    pnl,
-    shooterPnl,
-    shooter,
-    bankroll: base.buyIn + pnl,
+    rolls: played.rolls,
+    puck: played.puck,
+    bets: played.bets,
+    pnl: played.pnl,
+    shooterPnl: played.shooterPnl,
+    shooter: played.shooter,
+    bankroll: base.buyIn + played.pnl,
+    hitCounts: played.hits,
+    lastShooter: played.lastShooter,
+    lastShooterPnl: played.lastShooterPnl,
+    puckMarks: (base.puckMarks ?? []).filter((m) => m.atRoll <= rolls.length),
   };
 }
 
@@ -196,6 +176,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (input: StartInput) => {
       const id = uid();
       const prev = load();
+      const puck = input.puckOn ? { on: true as const, point: input.point } : { on: false as const };
       const session: Session = {
         id,
         casino: input.casino,
@@ -207,7 +188,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         lossLimit: input.lossLimit,
         table: input.table,
         strategyId: input.strategyId,
-        puck: input.puckOn ? { on: true, point: input.point } : { on: false },
+        puck,
+        startPuck: puck,
         rolls: [],
         shooter: 1,
         pnl: 0,
@@ -351,10 +333,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setPuck = useCallback(
     (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => {
-      patchActive((s) => ({
-        ...s,
-        puck: on && point ? { on: true, point } : { on: false },
-      }));
+      patchActive((s) => {
+        const puck = on && point ? { on: true as const, point } : { on: false as const };
+        const puckMarks = [
+          ...(s.puckMarks ?? []).filter((m) => m.atRoll !== s.rolls.length),
+          { atRoll: s.rolls.length, puck },
+        ];
+        return { ...s, puck, puckMarks };
+      });
     },
     [patchActive]
   );
