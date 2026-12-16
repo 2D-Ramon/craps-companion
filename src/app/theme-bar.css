@@ -63,6 +63,15 @@ html:has(.felt-bg:not(.shell-practice)) {
   scroll-padding-bottom: calc(79px + 8px + env(safe-area-inset-bottom));
 }
 
+/* Start session sticks at 4.6rem (73.6px). The bar is 79px, so Shift+Tab
+   leaves about 5px of the stuck button under the bar. Scroll-padding does
+   not move a sticky element that is already on screen. Lift the stick point
+   by the bar plus the 4px focus ring. Practice has no such button. */
+html.dir-A .felt-bg:not(.shell-practice) [class*="bottom-[4.6rem]"],
+html.dir-C .felt-bg:not(.shell-practice) [class*="bottom-[4.6rem]"] {
+  bottom: calc(79px + 8px + env(safe-area-inset-bottom));
+}
+
 /* Pit Boss: chunky squared gold block */
 html.dir-A .felt-bg:not(.shell-practice) nav.shell-nav.tb {
   background: #03140e !important;
