@@ -55,6 +55,14 @@ html.dir-C .felt-bg:not(.shell-practice) main.shell-main {
   padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
 }
 
+/* Tab moves focus with the browser's scroll-into-view. The bar is 79px
+   (76px target + 3px rule, or 66px target + 12px pad + 1px edge) plus the
+   home indicator. Reserve that, and the 4px focus ring, so a focused control
+   finishes fully above the bar. Practice has no .felt-bg:not(.shell-practice). */
+html:has(.felt-bg:not(.shell-practice)) {
+  scroll-padding-bottom: calc(79px + 8px + env(safe-area-inset-bottom));
+}
+
 /* Pit Boss: chunky squared gold block */
 html.dir-A .felt-bg:not(.shell-practice) nav.shell-nav.tb {
   background: #03140e !important;

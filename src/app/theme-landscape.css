@@ -25,12 +25,6 @@
     border-top-width: 2px !important;
   }
 
-  /* The puck and last-roll words stay; the tiny kickers above them do not. */
-  html.dir-A .felt-bg:not(.shell-practice) .live-hero p[class*="uppercase"],
-  html.dir-C .felt-bg:not(.shell-practice) .live-hero p[class*="uppercase"] {
-    display: none !important;
-  }
-
   html.dir-A .felt-bg:not(.shell-practice) .live-hero p.text-4xl,
   html.dir-C .felt-bg:not(.shell-practice) .live-hero p.text-4xl,
   html.dir-A .felt-bg:not(.shell-practice) .live-hero .text-right p.text-4xl,
