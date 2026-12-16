@@ -1,0 +1,97 @@
+/* Short landscape: the tab bar is 79px, so the live stack has to stay compact
+   or the dice slip under it at 342px viewport height. Practice is not here. */
+
+@media (max-height: 520px) {
+  html.dir-A .felt-bg:not(.shell-practice) .shell-header,
+  html.dir-C .felt-bg:not(.shell-practice) .shell-header {
+    padding-top: max(0.1rem, env(safe-area-inset-top)) !important;
+    padding-bottom: 0.1rem !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .shell-header p:first-child,
+  html.dir-C .felt-bg:not(.shell-practice) .shell-header p:first-child {
+    font-size: 16px !important;
+    letter-spacing: 0.18em !important;
+  }
+
+  html.dir-C .felt-bg:not(.shell-practice) .shell-header p:first-child::before {
+    width: 8px;
+    height: 8px;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-hero,
+  html.dir-C .felt-bg:not(.shell-practice) .live-hero {
+    padding: 0.12rem 0.55rem !important;
+    border-top-width: 2px !important;
+  }
+
+  /* The puck and last-roll words stay; the tiny kickers above them do not. */
+  html.dir-A .felt-bg:not(.shell-practice) .live-hero p[class*="uppercase"],
+  html.dir-C .felt-bg:not(.shell-practice) .live-hero p[class*="uppercase"] {
+    display: none !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-hero p.text-4xl,
+  html.dir-C .felt-bg:not(.shell-practice) .live-hero p.text-4xl,
+  html.dir-A .felt-bg:not(.shell-practice) .live-hero .text-right p.text-4xl,
+  html.dir-C .felt-bg:not(.shell-practice) .live-hero .text-right p.text-4xl {
+    font-size: 1.35rem !important;
+    line-height: 1 !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-glance > * + *:not(.sf-wrap),
+  html.dir-C .felt-bg:not(.shell-practice) .live-glance > * + *:not(.sf-wrap) {
+    margin-top: 0.15rem !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-stats,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stats {
+    gap: 0.15rem !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-glance [class*="uppercase"][class*="tracking-widest"],
+  html.dir-C .felt-bg:not(.shell-practice) .live-glance [class*="uppercase"][class*="tracking-widest"] {
+    font-size: 10px !important;
+    letter-spacing: 0.08em !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stat {
+    padding: 0.05rem 0.3rem !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat p:first-child,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stat p:first-child,
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat-pnl > p:first-child,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stat-pnl > p:first-child {
+    font-size: 8px !important;
+    letter-spacing: 0.04em !important;
+    line-height: 1.1 !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat p:last-child,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stat p:last-child,
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat-pnl > p:last-child,
+  html.dir-C .felt-bg:not(.shell-practice) .live-stat-pnl > p:last-child {
+    font-size: 0.95rem !important;
+    line-height: 1.05 !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-strat,
+  html.dir-C .felt-bg:not(.shell-practice) .live-strat {
+    font-size: 11px !important;
+    line-height: 1.1;
+    margin-bottom: 0 !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button[aria-label^="Die"],
+  html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button[aria-label^="Die"] {
+    height: 2.2rem !important;
+  }
+
+  html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button.h-11,
+  html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button.h-11 {
+    height: 1.8rem !important;
+    font-size: 0.95rem !important;
+  }
+}

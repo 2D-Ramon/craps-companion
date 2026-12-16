@@ -1,9 +1,11 @@
+import { LookSwitch } from "@/components/LookSwitch";
 import { CRAPS_RULES } from "@/lib/rules";
 
 export default function RulesPage() {
   return (
     <div className="space-y-4">
       <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">Craps rules</h1>
+      <LookSwitch />
       <div className="pit-card p-3 text-sm space-y-2">
         <p className="font-semibold text-gold">How this app works at the rail</p>
         <ol className="list-decimal pl-4 text-muted space-y-1">

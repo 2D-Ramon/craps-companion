@@ -1,8 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Cinzel, Source_Sans_3 } from "next/font/google";
+import { Barlow, Barlow_Condensed, Cinzel, Source_Sans_3, Space_Grotesk, Space_Mono } from "next/font/google";
 import "./globals.css";
+import "./theme-pit-boss.css";
+import "./theme-midnight.css";
+import "./theme-bar.css";
+import "./theme-look.css";
+import "./theme-landscape.css";
 import { StoreProvider } from "@/lib/store";
 import { Shell } from "@/components/Shell";
+import { LOOK_BOOT_SCRIPT } from "@/lib/look";
 
 const display = Cinzel({
   variable: "--font-display",
@@ -14,6 +20,33 @@ const ui = Source_Sans_3({
   variable: "--font-ui",
   subsets: ["latin"],
   weight: ["400", "600", "700"],
+});
+
+const barlow = Barlow({
+  variable: "--font-barlow",
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  display: "swap",
+});
+
+const barlowCondensed = Barlow_Condensed({
+  variable: "--font-barlow-condensed",
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+  display: "swap",
+});
+
+const grotesk = Space_Grotesk({
+  variable: "--font-grotesk",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const spaceMono = Space_Mono({
+  variable: "--font-space-mono",
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -35,8 +68,13 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${display.variable} ${ui.variable} h-full antialiased`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${display.variable} ${ui.variable} ${barlow.variable} ${barlowCondensed.variable} ${grotesk.variable} ${spaceMono.variable} dir-A h-full antialiased`}
+      suppressHydrationWarning
+    >
       <body className="min-h-full">
+        <script dangerouslySetInnerHTML={{ __html: LOOK_BOOT_SCRIPT }} />
         <StoreProvider>
           <Shell>{children}</Shell>
         </StoreProvider>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { TabIcon } from "@/components/TabIcon";
 import { pausePractice } from "@/lib/practice";
 import { useStore } from "@/lib/store";
 
@@ -54,19 +55,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
-      <nav className="shell-nav fixed bottom-0 inset-x-0 z-10 bg-felt-deep/95 border-t border-gold/30 pb-[max(0.4rem,env(safe-area-inset-bottom))]">
+      <nav
+        className={
+          practice
+            ? "shell-nav fixed bottom-0 inset-x-0 z-10 bg-felt-deep/95 border-t border-gold/30 pb-[max(0.4rem,env(safe-area-inset-bottom))]"
+            : "shell-nav tb tb-labeled fixed bottom-0 inset-x-0 z-10"
+        }
+      >
         <div className="max-w-lg mx-auto grid grid-cols-5 text-center">
           {TABS.map((t) => {
             const on = t.match ? t.match(path) : path === t.href;
+            if (practice) {
+              return (
+                <Link
+                  key={t.href}
+                  href={t.href}
+                  className={`py-3 text-xs tracking-wide ${
+                    on ? "text-gold font-semibold border-t-2 border-gold -mt-px" : "text-muted"
+                  }`}
+                >
+                  {t.label}
+                </Link>
+              );
+            }
             return (
               <Link
                 key={t.href}
                 href={t.href}
-                className={`py-3 text-xs tracking-wide ${
-                  on ? "text-gold font-semibold border-t-2 border-gold -mt-px" : "text-muted"
-                }`}
+                aria-current={on ? "page" : undefined}
+                className={on ? "on" : ""}
               >
-                {t.label}
+                <TabIcon name={t.label} />
+                <span className="tb-label">{t.label}</span>
               </Link>
             );
           })}
