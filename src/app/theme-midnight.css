@@ -1,0 +1,108 @@
+/* Midnight Arena (theme C). Applied only while <html> has dir-C. Practice is excluded. */
+/* Direction C — "Midnight Arena": navy/silver + electric cyan (NOT green/gold), scoreboard mono numerals, outlined inset panels */
+html.dir-C .felt-bg:not(.shell-practice){
+  --felt:#0b1636; --felt-deep:#050a1a; --felt-mid:#14265a;
+  --gold:#3ddcff; --gold-soft:#9aeaff; --ink:#f3f6ff; --muted:#a9b6d3;
+  --danger:#ff6b81; --win:#3df2a0; --seven:#e11d48;
+  --font-display:var(--font-grotesk),Arial,sans-serif;
+  --mono:var(--font-space-mono),ui-monospace,monospace; --edge:#41548c; --panel:#0c1737; --silver:#cfd8ee;
+  font-family:var(--font-grotesk),Arial,sans-serif; color:var(--ink);
+  background:radial-gradient(900px 420px at 50% -8%,#16306e 0%,transparent 60%),#070d20 !important;
+}
+/* chrome */
+html.dir-C .felt-bg:not(.shell-practice) .shell-header{ background:#050a1a !important; border-bottom:1px solid var(--edge); backdrop-filter:none; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-header p:first-child{ font-weight:700; font-size:16px !important; letter-spacing:.42em !important; color:#fff !important; display:flex; align-items:center; gap:.7rem; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-header p:first-child::before{ content:""; width:12px; height:12px; background:var(--gold); transform:rotate(45deg); display:inline-block; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-header p:last-child{ font-family:var(--mono); font-size:10.5px !important; letter-spacing:.08em !important; color:var(--gold-soft) !important; text-transform:uppercase; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-nav{ background:#050a1a !important; border-top:1px solid var(--edge) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-nav > div{ padding:.35rem .4rem .1rem; gap:.25rem; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-nav a{ font-size:12.5px !important; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#a9b6d3 !important; padding:.55rem 0 !important; border:1px solid transparent; border-radius:999px; margin:0 !important; }
+html.dir-C .felt-bg:not(.shell-practice) .shell-nav a.border-gold{ color:var(--gold) !important; border:1px solid var(--gold) !important; background:rgba(61,220,255,.1); font-weight:700; }
+/* headings */
+html.dir-C .felt-bg:not(.shell-practice) main h1{ font-family:var(--font-grotesk),Arial,sans-serif !important; font-weight:700; font-size:2rem !important; letter-spacing:-.02em; color:#fff !important; line-height:1.05; }
+html.dir-C .felt-bg:not(.shell-practice) main h1::before{ content:""; display:block; width:44px; height:4px; background:var(--gold); margin-bottom:.6rem; }
+html.dir-C .felt-bg:not(.shell-practice) main h2{ font-family:var(--mono); font-weight:700; font-size:12px !important; letter-spacing:.16em; text-transform:uppercase; color:var(--gold); margin-bottom:.5rem !important; display:flex; align-items:center; gap:.6rem; }
+html.dir-C .felt-bg:not(.shell-practice) main h2::after{ content:""; flex:1; height:1px; background:var(--edge); }
+html.dir-C .felt-bg:not(.shell-practice) .text-muted{ color:var(--muted) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .text-gold{ color:var(--gold) !important; }
+/* panels: outlined, transparent, inset */
+html.dir-C .felt-bg:not(.shell-practice) .pit-card, html.dir-C .felt-bg:not(.shell-practice) [class*="bg-black/20"]:not(button), html.dir-C .felt-bg:not(.shell-practice) [class*="bg-black/25"], html.dir-C .felt-bg:not(.shell-practice) [class*="bg-black/30"]:not(button):not(.w-11), html.dir-C .felt-bg:not(.shell-practice) [class*="bg-black/35"]:not(button):not(.w-11){
+  background:rgba(120,150,255,.05) !important; background-image:none !important; border:1px solid var(--edge) !important; border-radius:10px !important; box-shadow:inset 0 0 0 3px #070d20, inset 0 0 0 4px rgba(65,84,140,.35) !important; color:var(--ink);
+}
+html.dir-C .felt-bg:not(.shell-practice) .live-hero{ border:1px solid var(--gold); border-radius:12px; padding:.85rem 1rem; background:linear-gradient(180deg,rgba(61,220,255,.1),rgba(61,220,255,0)); box-shadow:inset 0 0 0 3px #070d20, inset 0 0 0 4px rgba(61,220,255,.25); }
+html.dir-C .felt-bg:not(.shell-practice) .live-hero p.text-4xl{ font-family:var(--mono) !important; font-weight:700; font-size:2.4rem !important; letter-spacing:-.03em; color:#fff !important; line-height:1 !important; text-transform:uppercase; }
+html.dir-C .felt-bg:not(.shell-practice) .live-hero .text-right p.text-4xl{ font-size:3.6rem !important; color:var(--gold) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-hero p.text-seven{ color:#ff6b81 !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-hero p[class*="uppercase"]{ color:var(--gold-soft) !important; }
+html.dir-C .felt-bg:not(.shell-practice) [class*="uppercase"][class*="tracking-widest"]{ font-family:var(--mono); font-size:10.5px !important; font-weight:700; letter-spacing:.14em !important; color:var(--gold-soft) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-stat p:last-child{ font-family:var(--mono); font-weight:700 !important; font-size:1.35rem !important; letter-spacing:-.03em; }
+html.dir-C .felt-bg:not(.shell-practice) .live-stat-pnl > p:last-child{ font-size:1.15rem !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-stat-pnl > p:first-child{ font-size:9px !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-strat{ font-family:var(--mono); font-size:12px !important; letter-spacing:.08em; text-transform:uppercase; color:var(--gold-soft) !important; }
+/* mini felt: navy */
+html.dir-C .felt-bg:not(.shell-practice) .sf-toggle{ border-radius:10px !important; border:1px solid var(--gold) !important; background:#050a1a !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-toggle-kicker{ font-family:var(--mono); font-size:10.5px !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-wrap.is-open .sf-toggle{ border-radius:10px 10px 0 0 !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-felt{ --sf-line:#aebfe6; background:radial-gradient(120% 90% at 50% 0%,#1b3a86 0%,#0f2152 58%,#0a1636 100%) !important; border:1px solid var(--gold) !important; border-top:0 !important; border-radius:0 0 10px 10px !important; box-shadow:none !important; margin-top:0 !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-point.is-point{ background:rgba(61,220,255,.22) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-num{ font-family:var(--mono) !important; font-weight:700; font-size:15px !important; color:#fff !important; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-point.is-hit, html.dir-C .felt-bg:not(.shell-practice) .sf-line.is-hit, html.dir-C .felt-bg:not(.shell-practice) .sf-hard-cell.is-hit{ box-shadow:inset 0 0 0 2px var(--gold) !important; }
+/* dice */
+html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button[aria-label^="Die"]{ background:rgba(120,150,255,.07) !important; border:1px solid var(--edge) !important; border-radius:10px !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button.bg-gold\/25{ background:rgba(61,220,255,.2) !important; border-color:var(--gold) !important; box-shadow:0 0 0 1px var(--gold); }
+html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button.h-11{ font-family:var(--mono); font-weight:700; font-size:1rem !important; background:rgba(120,150,255,.07) !important; border:1px solid var(--edge) !important; color:#fff !important; border-radius:8px !important; }
+html.dir-C .felt-bg:not(.shell-practice) .live-glance .live-dice button.bg-seven\/90{ background:var(--seven) !important; border-color:#ff6b81 !important; color:#fff !important; }
+/* buttons */
+html.dir-C .felt-bg:not(.shell-practice) .pit-btn, html.dir-C .felt-bg:not(.shell-practice) main button[class*="bg-black/"]:not([aria-label^="Die"]){ background:transparent !important; color:#fff !important; border:1px solid var(--silver) !important; border-radius:8px !important; font-weight:700; letter-spacing:.06em; text-transform:uppercase; font-size:.85rem; }
+html.dir-C .felt-bg:not(.shell-practice) .pit-btn-gold, html.dir-C .felt-bg:not(.shell-practice) button.bg-gold{ background:var(--gold) !important; color:#050a1a !important; border:1px solid var(--gold) !important; border-radius:8px !important; font-weight:700; letter-spacing:.06em; text-transform:uppercase; font-size:.85rem; }
+html.dir-C .felt-bg:not(.shell-practice) .live-tail button.text-danger{ border:1px solid var(--danger) !important; color:var(--danger) !important; border-radius:8px !important; background:transparent; font-weight:700; letter-spacing:.06em; text-transform:uppercase; font-size:.85rem; }
+html.dir-C .felt-bg:not(.shell-practice) button.border-gold\/40{ border:1px dashed var(--gold) !important; border-radius:10px !important; text-transform:uppercase; letter-spacing:.08em; font-size:.85rem; }
+html.dir-C .felt-bg:not(.shell-practice) .sticky button.pit-btn-gold{ box-shadow:0 0 0 4px rgba(61,220,255,.18), 0 10px 24px rgba(0,0,0,.5) !important; font-size:1.1rem; }
+/* tiles */
+html.dir-C .felt-bg:not(.shell-practice) .w-11.h-14{ border-radius:8px !important; font-family:var(--mono); font-weight:700 !important; background:rgba(120,150,255,.06) !important; border:1px solid var(--edge) !important; color:#fff !important; }
+html.dir-C .felt-bg:not(.shell-practice) .w-11.h-14 span.text-\[9px\]{ font-family:var(--font-grotesk),Arial,sans-serif; font-size:9.5px !important; font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) .w-11.h-14[class*="bg-gold/20"]{ background:rgba(61,220,255,.18) !important; border-color:var(--gold) !important; color:var(--gold) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .w-11.h-14[class*="bg-win/20"]{ background:rgba(61,242,160,.16) !important; border-color:var(--win) !important; color:var(--win) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .w-11.h-14.bg-seven{ background:var(--seven) !important; border-color:#ff6b81 !important; color:#fff !important; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md{ border-radius:8px !important; padding:.4rem .1rem !important; box-shadow:none !important; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div{ font-family:var(--mono); }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:first-child{ font-size:.85rem !important; color:var(--silver); font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:nth-child(2){ font-size:.95rem !important; font-weight:700 !important; letter-spacing:-.04em; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:nth-child(3){ font-size:12px !important; color:var(--gold-soft) !important; font-weight:700 !important; letter-spacing:-.04em; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md[class*="border-seven"]{ border-color:#ff6b81 !important; background:rgba(225,29,72,.22) !important; }
+/* stats */
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-4 > div[class*="bg-black"]{ font-family:var(--mono); font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-4 > div[class*="bg-black"] .text-muted{ color:var(--gold) !important; font-size:1.2rem !important; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-7 > div.rounded{ background:rgba(120,150,255,.07) !important; border:1px solid var(--edge); border-radius:6px !important; font-family:var(--mono); font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) .grid-cols-7 .text-muted{ font-family:var(--mono); }
+html.dir-C .felt-bg:not(.shell-practice) section .flex.justify-between.text-sm{ font-family:var(--mono); font-weight:700; font-size:.9rem !important; }
+html.dir-C .felt-bg:not(.shell-practice) section .flex.justify-between.text-sm > span:first-child{ color:#fff; }
+html.dir-C .felt-bg:not(.shell-practice) section .flex.flex-wrap > span{ background:transparent !important; border:1px solid var(--gold); border-radius:6px !important; font-family:var(--mono); font-weight:700; color:var(--gold); }
+/* history */
+html.dir-C .felt-bg:not(.shell-practice) .session-row button.flex-1 .font-semibold{ font-weight:700; font-size:1.1rem; letter-spacing:-.01em; }
+html.dir-C .felt-bg:not(.shell-practice) .session-row .justify-between > span:last-child{ font-family:var(--mono); font-weight:700; font-size:1.2rem; letter-spacing:-.04em; }
+html.dir-C .felt-bg:not(.shell-practice) .session-delete{ color:var(--muted) !important; }
+html.dir-C .felt-bg:not(.shell-practice) main button.w-full[class*="rounded-xl"][class*="border"]{ border-radius:10px !important; border:1px solid var(--edge) !important; background:rgba(120,150,255,.05) !important; }
+html.dir-C .felt-bg:not(.shell-practice) main button.w-full.border-gold{ background:rgba(61,220,255,.14) !important; border-color:var(--gold) !important; box-shadow:0 0 0 1px var(--gold); }
+html.dir-C .felt-bg:not(.shell-practice) main button.w-full[class*="rounded-xl"] .font-semibold{ font-weight:700; font-size:1.05rem; }
+html.dir-C .felt-bg:not(.shell-practice) main button.w-full.bg-gold{ border-radius:8px !important; text-transform:uppercase; letter-spacing:.08em; font-size:.9rem; font-weight:700; background:var(--gold) !important; color:#050a1a !important; }
+html.dir-C .felt-bg:not(.shell-practice) ul > li.border-t{ border-top:1px solid var(--edge) !important; }
+html.dir-C .felt-bg:not(.shell-practice) ul > li.border-t span.font-semibold{ font-family:var(--mono); letter-spacing:-.03em; }
+html.dir-C .felt-bg:not(.shell-practice) main button.text-gold.min-h-11{ font-family:var(--mono); font-size:.85rem; letter-spacing:.06em; text-transform:uppercase; font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) .session-dialog{ background:#0a1432 !important; border:1px solid var(--gold) !important; border-radius:12px !important; box-shadow:0 0 0 4px rgba(61,220,255,.15), 0 24px 60px rgba(0,0,0,.6) !important; }
+html.dir-C .felt-bg:not(.shell-practice) .session-dialog button{ border-radius:8px !important; font-weight:700; text-transform:uppercase; letter-spacing:.06em; font-size:.85rem; }
+/* rules */
+html.dir-C .felt-bg:not(.shell-practice) ol.space-y-3 > li{ border-radius:10px !important; }
+html.dir-C .felt-bg:not(.shell-practice) ol.space-y-3 > li p:first-child{ font-family:var(--mono); color:var(--gold) !important; font-weight:700; font-size:11px !important; letter-spacing:.18em !important; }
+html.dir-C .felt-bg:not(.shell-practice) ol.space-y-3 > li p.font-semibold{ font-weight:700; font-size:1.2rem; letter-spacing:-.01em; line-height:1.15; }
+/* setup */
+html.dir-C .felt-bg:not(.shell-practice) .pit-input, html.dir-C .felt-bg:not(.shell-practice) .pit-select{ background:#050a1a !important; border:1px solid var(--edge) !important; border-radius:8px !important; color:#fff !important; font-family:var(--mono); font-weight:700; }
+html.dir-C .felt-bg:not(.shell-practice) label.block{ font-family:var(--mono); font-size:11px !important; letter-spacing:.12em; text-transform:uppercase; font-weight:700; color:var(--gold-soft); }
+html.dir-C .felt-bg:not(.shell-practice) input[type=checkbox]{ accent-color:#3ddcff; }
+html.dir-C .felt-bg:not(.shell-practice) .empty-help a{ color:var(--gold); }
+
+
+html.dir-C .felt-bg:not(.shell-practice) input[class*="bg-black/"], html.dir-C .felt-bg:not(.shell-practice) textarea[class*="bg-black/"], html.dir-C .felt-bg:not(.shell-practice) select[class*="bg-black/"]{ background:#050a1a !important; border:1px solid var(--edge) !important; border-radius:8px !important; color:#fff !important; font-family:var(--mono) !important; font-weight:700; font-size:.9rem !important; }
+html.dir-C .felt-bg:not(.shell-practice) ::placeholder{ color:#8d9bbd !important; opacity:1; }
+html.dir-C .felt-bg:not(.shell-practice) .empty-help h1::before{ margin-left:auto; margin-right:auto; }
+html.dir-C .felt-bg:not(.shell-practice) .sf-chip-tag{ opacity:1 !important; font-size:8.5px !important; }

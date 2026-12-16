@@ -1,0 +1,114 @@
+/* Pit Boss (theme A). Scoped to the four tabs; Practice keeps .shell-practice and is excluded.
+   Fonts are self-hosted with next/font (variables on <html>). */
+/* Direction A — "Pit Boss": dark felt-green + hot gold, condensed bold, flat squared panels, dense */
+html.dir-A .felt-bg:not(.shell-practice){
+  --felt:#0a3a2b; --felt-deep:#03140e; --felt-mid:#0f5340;
+  --gold:#f5b800; --gold-soft:#ffd24a; --ink:#ffffff; --muted:#b9cfc4;
+  --danger:#ff7766; --win:#4ff08a; --seven:#d8281c;
+  --font-display:var(--font-barlow-condensed),'Arial Narrow',sans-serif;
+  --pad:#0b3427; --edge:rgba(245,184,0,.55);
+  font-family:var(--font-barlow),Arial,sans-serif; font-weight:500;
+  background:#062a1f !important;
+  font-variant-numeric:tabular-nums;
+}
+html.dir-A .felt-bg:not(.shell-practice) *{ font-variant-numeric:tabular-nums; }
+/* chrome */
+html.dir-A .felt-bg:not(.shell-practice) .shell-header{ background:#03140e !important; border-bottom:3px solid var(--gold); backdrop-filter:none; padding-bottom:.45rem; }
+html.dir-A .felt-bg:not(.shell-practice) .shell-header p:first-child{ font-family:var(--font-display); font-weight:800; font-size:24px !important; letter-spacing:.34em !important; color:var(--gold) !important; line-height:1; }
+html.dir-A .felt-bg:not(.shell-practice) .shell-header p:last-child{ font-weight:700; font-size:11px !important; letter-spacing:.14em !important; color:#fff !important; opacity:1 !important; }
+html.dir-A .felt-bg:not(.shell-practice) .shell-nav{ background:#03140e !important; border-top:3px solid var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .shell-nav a{ font-family:var(--font-display); font-size:16px !important; font-weight:700; letter-spacing:.14em; text-transform:uppercase; padding:.7rem 0 !important; color:#b9cfc4 !important; border-top:0 !important; margin-top:0 !important; }
+html.dir-A .felt-bg:not(.shell-practice) .shell-nav a.border-gold{ color:#03140e !important; background:var(--gold); font-weight:800; }
+/* headings */
+html.dir-A .felt-bg:not(.shell-practice) main h1{ font-family:var(--font-display) !important; font-weight:800; font-size:2.35rem !important; line-height:1; text-transform:uppercase; letter-spacing:.04em; color:#fff !important; padding-bottom:.55rem; border-bottom:4px solid var(--gold); display:block; width:100%; }
+html.dir-A .felt-bg:not(.shell-practice) main h2{ font-family:var(--font-display); font-weight:800; font-size:1.25rem !important; text-transform:uppercase; letter-spacing:.1em; color:var(--gold); padding-left:.6rem; border-left:5px solid var(--gold); line-height:1.1; margin-bottom:.6rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) main > div > p.text-sm.text-muted, html.dir-A .felt-bg:not(.shell-practice) main > div > .text-sm.text-muted{ color:var(--muted); }
+/* generic panels: flat, squared, hard edge */
+html.dir-A .felt-bg:not(.shell-practice) .pit-card, html.dir-A .felt-bg:not(.shell-practice) [class*="bg-black/20"], html.dir-A .felt-bg:not(.shell-practice) [class*="bg-black/25"], html.dir-A .felt-bg:not(.shell-practice) [class*="bg-black/30"]:not(button):not(.w-11), html.dir-A .felt-bg:not(.shell-practice) [class*="bg-black/35"]:not(button):not(.w-11){
+  background:var(--pad) !important; border:1px solid rgba(255,255,255,.14) !important; border-left:4px solid var(--gold) !important; border-radius:3px !important; box-shadow:none !important;
+}
+html.dir-A .felt-bg:not(.shell-practice) .pit-card{ background-image:none !important; }
+html.dir-A .felt-bg:not(.shell-practice) [class*="bg-black/25"]:is(.rounded-md){ border-left:1px solid rgba(255,255,255,.14) !important; border-top:3px solid var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat{ padding:.5rem .7rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat p:first-child{ font-family:var(--font-display); font-weight:700; font-size:12px !important; letter-spacing:.16em !important; color:var(--gold) !important; text-transform:uppercase; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat p:last-child{ font-family:var(--font-display); font-weight:800; font-size:2rem !important; line-height:1.05 !important; letter-spacing:.01em; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat-pnl > p:first-child{ font-size:11px !important; letter-spacing:.1em !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat-pnl > p:last-child{ font-size:1.7rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) [class*="uppercase"][class*="tracking-widest"]{ font-family:var(--font-display); font-weight:700; font-size:13px !important; letter-spacing:.18em !important; color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-stat p[class*="uppercase"]{ color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .text-muted{ color:var(--muted) !important; }
+/* hero */
+html.dir-A .felt-bg:not(.shell-practice) .live-hero{ background:#03140e; border:1px solid rgba(255,255,255,.14); border-top:4px solid var(--gold); padding:.7rem .9rem .8rem; border-radius:3px; }
+html.dir-A .felt-bg:not(.shell-practice) .live-hero p.text-4xl{ font-family:var(--font-display) !important; font-weight:800; font-size:3.4rem !important; line-height:.95 !important; text-transform:uppercase; letter-spacing:.02em; color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-hero .text-right p.text-4xl{ color:#fff !important; font-size:4rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-hero .text-right p.text-seven, html.dir-A .felt-bg:not(.shell-practice) .live-hero p.text-seven{ color:#ff6a5c !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-hero-sub{ font-weight:600; color:var(--muted) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-strat{ font-family:var(--font-display); font-size:15px !important; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--gold) !important; }
+/* mini felt */
+html.dir-A .felt-bg:not(.shell-practice) .sf-toggle{ border-radius:3px !important; border:2px solid var(--gold) !important; background:#03140e !important; min-height:40px; }
+html.dir-A .felt-bg:not(.shell-practice) .sf-toggle-kicker{ font-family:var(--font-display); font-size:13px !important; letter-spacing:.18em !important; }
+html.dir-A .felt-bg:not(.shell-practice) .sf-wrap.is-open .sf-toggle{ border-bottom-color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .sf-felt{ border:2px solid var(--gold) !important; border-radius:0 0 3px 3px !important; box-shadow:none !important; background:#0b4a36 !important; margin-top:0 !important; }
+html.dir-A .felt-bg:not(.shell-practice) .sf-num{ font-family:var(--font-display) !important; font-weight:800; font-size:20px !important; color:#fff !important; }
+/* dice pad */
+html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button{ border-radius:3px !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button[aria-label^="Die"]{ background:var(--pad) !important; border:2px solid rgba(255,255,255,.22) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button.h-11{ font-family:var(--font-display); font-weight:800; font-size:1.35rem !important; background:var(--pad) !important; border:2px solid rgba(255,255,255,.22) !important; color:#fff !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button.bg-seven\/90{ background:var(--seven) !important; border-color:#ff8a7e !important; color:#fff !important; }
+html.dir-A .felt-bg:not(.shell-practice) .live-glance .live-dice button.bg-gold\/25{ background:rgba(245,184,0,.3) !important; border-color:var(--gold) !important; }
+/* buttons */
+html.dir-A .felt-bg:not(.shell-practice) .pit-btn, html.dir-A .felt-bg:not(.shell-practice) main button[class*="bg-black/"]:not([aria-label^="Die"]){ border-radius:3px !important; background:var(--pad) !important; border:2px solid rgba(255,255,255,.28) !important; color:#fff !important; font-family:var(--font-display); font-weight:800; font-size:.95rem; letter-spacing:.04em; text-transform:uppercase; }
+html.dir-A .felt-bg:not(.shell-practice) .pit-btn-gold, html.dir-A .felt-bg:not(.shell-practice) button.bg-gold{ background:var(--gold) !important; color:#03140e !important; border:2px solid var(--gold) !important; border-radius:3px !important; font-family:var(--font-display); font-weight:800; letter-spacing:.1em; text-transform:uppercase; font-size:1.15rem; }
+html.dir-A .felt-bg:not(.shell-practice) .live-tail button.text-danger{ border-radius:3px !important; border:2px solid var(--danger) !important; color:#fff !important; background:rgba(216,40,28,.55); font-family:var(--font-display); font-weight:800; font-size:1.15rem; letter-spacing:.1em; text-transform:uppercase; }
+html.dir-A .felt-bg:not(.shell-practice) .live-tail .pit-btn-gold{ height:2rem; }
+html.dir-A .felt-bg:not(.shell-practice) button.bg-seven{ border-radius:3px; }
+html.dir-A .felt-bg:not(.shell-practice) button.border-gold\/40{ border-radius:3px !important; border:2px solid var(--gold) !important; font-family:var(--font-display); font-size:1.2rem; letter-spacing:.1em; text-transform:uppercase; font-weight:800; }
+/* tiles */
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14{ border-radius:2px !important; font-family:var(--font-display); font-size:1.5rem !important; font-weight:800 !important; background:#03140e; border-width:2px !important; width:2.9rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14 span.text-\[9px\]{ font-family:var(--font-barlow),sans-serif; font-size:10px !important; font-weight:700; }
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14.border-gold\/20, html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14[class*="border-gold/20"]{ border-color:rgba(255,255,255,.25) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14.bg-seven{ background:var(--seven) !important; border-color:#ff8a7e !important; }
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14.bg-gold\/20{ background:rgba(245,184,0,.28) !important; border-color:var(--gold) !important; color:#ffd24a !important; }
+html.dir-A .felt-bg:not(.shell-practice) .w-11.h-14.bg-win\/20{ background:rgba(79,240,138,.2) !important; border-color:var(--win) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md{ border-radius:2px !important; padding:.4rem .1rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:first-child{ font-family:var(--font-display); font-size:1.35rem !important; font-weight:800 !important; letter-spacing:.02em; color:#fff; line-height:1; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:nth-child(2){ font-family:var(--font-display); font-size:1.3rem !important; font-weight:700 !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md > div:nth-child(3){ font-size:13px !important; font-weight:700 !important; color:var(--gold-soft) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-6 > div.rounded-md[class*="border-seven"]{ border-color:var(--seven) !important; border-top:3px solid #ff5a4c !important; background:rgba(216,40,28,.28) !important; }
+/* stats page */
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-4 > div[class*="bg-black"]{ border-left:1px solid rgba(255,255,255,.14) !important; border-top:3px solid var(--gold) !important; font-family:var(--font-display); font-size:1.4rem; font-weight:700; line-height:1.15; padding:.4rem .3rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-4 > div[class*="bg-black"] .text-muted{ color:var(--gold) !important; font-weight:800; font-size:1.2rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-7 > div.rounded{ border-radius:2px !important; background:var(--pad) !important; border:1px solid rgba(255,255,255,.14); font-family:var(--font-display); font-size:1.15rem; font-weight:700; }
+html.dir-A .felt-bg:not(.shell-practice) .grid-cols-7 > div.contents > div.text-muted, html.dir-A .felt-bg:not(.shell-practice) .grid-cols-7 > .text-muted{ color:var(--gold) !important; font-family:var(--font-display); font-weight:800; font-size:14px !important; }
+html.dir-A .felt-bg:not(.shell-practice) section .flex.justify-between.text-sm{ font-weight:600; font-size:1rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) section .flex.justify-between.text-sm > span:first-child{ font-family:var(--font-display); font-size:1.3rem; font-weight:800; letter-spacing:.04em; }
+html.dir-A .felt-bg:not(.shell-practice) section .flex.flex-wrap > span{ border-radius:2px !important; border-left:4px solid var(--gold); font-family:var(--font-display); font-size:1.3rem !important; font-weight:800; background:var(--pad) !important; }
+/* history */
+html.dir-A .felt-bg:not(.shell-practice) .session-row{ border-left:4px solid var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) .session-row button.flex-1 .font-semibold{ font-family:var(--font-display); font-size:1.4rem; font-weight:800; letter-spacing:.03em; text-transform:uppercase; }
+html.dir-A .felt-bg:not(.shell-practice) .session-row .justify-between > span:last-child{ font-family:var(--font-display); font-size:1.7rem; font-weight:800; line-height:1; }
+html.dir-A .felt-bg:not(.shell-practice) .session-delete{ color:var(--muted) !important; }
+html.dir-A .felt-bg:not(.shell-practice) main button.w-full[class*="rounded-xl"][class*="border"]{ border-radius:3px !important; border-width:2px !important; }
+html.dir-A .felt-bg:not(.shell-practice) main button.w-full.border-gold{ background:rgba(245,184,0,.22) !important; border-color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) main button.w-full[class*="rounded-xl"] .font-semibold{ font-family:var(--font-display); font-size:1.25rem; text-transform:uppercase; letter-spacing:.05em; font-weight:800; }
+html.dir-A .felt-bg:not(.shell-practice) main button.w-full.bg-gold{ border-radius:3px !important; font-family:var(--font-display); font-size:1.3rem; letter-spacing:.1em; text-transform:uppercase; font-weight:800; }
+html.dir-A .felt-bg:not(.shell-practice) ul > li.border-t{ border-top:1px solid rgba(255,255,255,.14) !important; }
+html.dir-A .felt-bg:not(.shell-practice) ul > li.border-t span.font-semibold{ font-family:var(--font-display); font-size:1.5rem; font-weight:800; }
+html.dir-A .felt-bg:not(.shell-practice) .text-gold{ color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) main button.text-gold.min-h-11{ font-family:var(--font-display); font-size:1.15rem; letter-spacing:.14em; text-transform:uppercase; font-weight:800; }
+html.dir-A .felt-bg:not(.shell-practice) .session-dialog{ border-radius:3px !important; border:2px solid var(--gold) !important; background:#03140e !important; }
+html.dir-A .felt-bg:not(.shell-practice) .session-dialog button{ border-radius:3px !important; font-family:var(--font-display); font-size:1.15rem; letter-spacing:.1em; text-transform:uppercase; font-weight:800; }
+/* rules */
+html.dir-A .felt-bg:not(.shell-practice) ol.space-y-3 > li{ border-radius:3px !important; background:var(--pad) !important; border:1px solid rgba(255,255,255,.14) !important; border-left:4px solid var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) ol.space-y-3 > li p:first-child{ font-family:var(--font-display); font-size:15px !important; font-weight:800; letter-spacing:.2em !important; color:var(--gold) !important; }
+html.dir-A .felt-bg:not(.shell-practice) ol.space-y-3 > li p.font-semibold{ font-family:var(--font-display); font-size:1.4rem; font-weight:800; text-transform:uppercase; letter-spacing:.04em; line-height:1.1; }
+/* setup form */
+html.dir-A .felt-bg:not(.shell-practice) .pit-input, html.dir-A .felt-bg:not(.shell-practice) .pit-select{ border-radius:3px !important; border:2px solid rgba(255,255,255,.3) !important; background:#03140e !important; font-weight:700; }
+html.dir-A .felt-bg:not(.shell-practice) label.block{ font-family:var(--font-display); font-size:14px !important; letter-spacing:.14em; text-transform:uppercase; font-weight:700; color:var(--gold); }
+html.dir-A .felt-bg:not(.shell-practice) .pit-input, html.dir-A .felt-bg:not(.shell-practice) .pit-select{ font-family:var(--font-barlow),sans-serif; letter-spacing:0; text-transform:none; color:#fff; }
+
+
+html.dir-A .felt-bg:not(.shell-practice) input[class*="bg-black/"], html.dir-A .felt-bg:not(.shell-practice) textarea[class*="bg-black/"], html.dir-A .felt-bg:not(.shell-practice) select[class*="bg-black/"]{ background:#03140e !important; border:2px solid rgba(255,255,255,.3) !important; border-radius:3px !important; color:#fff !important; font-family:var(--font-barlow),sans-serif !important; text-transform:none !important; letter-spacing:0 !important; font-size:1rem !important; font-weight:600; }
+html.dir-A .felt-bg:not(.shell-practice) ::placeholder{ color:#9db5a9 !important; opacity:1; }
+html.dir-A .felt-bg:not(.shell-practice) .live-tail .pit-btn, html.dir-A .felt-bg:not(.shell-practice) .live-tail button[class*="bg-black/"], html.dir-A .felt-bg:not(.shell-practice) .live-tail button.text-danger{ font-size:1.15rem !important; }
+html.dir-A .felt-bg:not(.shell-practice) .sf-chip-tag{ opacity:1 !important; font-size:8.5px !important; }

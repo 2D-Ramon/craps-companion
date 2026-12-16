@@ -1,0 +1,92 @@
+/* Look chooser on Rules. Two equal tap targets, styled per theme. */
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch,
+html.dir-C .felt-bg:not(.shell-practice) .look-switch {
+  margin: 0;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch-kicker,
+html.dir-C .felt-bg:not(.shell-practice) .look-switch-kicker {
+  margin: 0 0 0.45rem;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch-row,
+html.dir-C .felt-bg:not(.shell-practice) .look-switch-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch {
+  background: #0b3427;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 4px solid #f5b800;
+  border-radius: 3px;
+  padding: 0.7rem 0.8rem 0.8rem;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch-kicker {
+  font-family: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #f5b800;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch button {
+  min-height: 44px;
+  border-radius: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: #03140e;
+  color: #fff;
+  font-family: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .look-switch button[aria-pressed="true"] {
+  background: #f5b800;
+  border-color: #f5b800;
+  color: #03140e;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .look-switch {
+  background: rgba(120, 150, 255, 0.05);
+  border: 1px solid #41548c;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem 0.85rem;
+  box-shadow: inset 0 0 0 3px #070d20, inset 0 0 0 4px rgba(65, 84, 140, 0.35);
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .look-switch-kicker {
+  font-family: var(--font-space-mono), ui-monospace, monospace;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #3ddcff;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .look-switch button {
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid #cfd8ee;
+  background: transparent;
+  color: #f3f6ff;
+  font-family: var(--font-grotesk), Arial, sans-serif;
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .look-switch button[aria-pressed="true"] {
+  background: #3ddcff;
+  border-color: #3ddcff;
+  color: #050a1a;
+}
