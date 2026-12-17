@@ -112,3 +112,29 @@ html.dir-A .felt-bg:not(.shell-practice) input[class*="bg-black/"], html.dir-A .
 html.dir-A .felt-bg:not(.shell-practice) ::placeholder{ color:#9db5a9 !important; opacity:1; }
 html.dir-A .felt-bg:not(.shell-practice) .live-tail .pit-btn, html.dir-A .felt-bg:not(.shell-practice) .live-tail button[class*="bg-black/"], html.dir-A .felt-bg:not(.shell-practice) .live-tail button.text-danger{ font-size:1.15rem !important; }
 html.dir-A .felt-bg:not(.shell-practice) .sf-chip-tag{ opacity:1 !important; font-size:8.5px !important; }
+
+/* Live table only, above the short-landscape rules. A few pixels off each
+   gap, pad, and margin so the 2–7 totals clear the tab bar at 390×844.
+   Practice has no .live-glance. Number sizes stay as they are. */
+@media (min-height: 521px) {
+  html.dir-A .felt-bg:not(.shell-practice) .live-hero {
+    padding: 0.6rem 0.9rem 0.65rem;
+    margin-bottom: 13px;
+  }
+  html.dir-A .felt-bg:not(.shell-practice) .live-stats {
+    gap: 5px 8px;
+  }
+  html.dir-A .felt-bg:not(.shell-practice) .live-stat {
+    padding: 0.4rem 0.7rem !important;
+  }
+  html.dir-A .felt-bg:not(.shell-practice) .live-strat {
+    margin-bottom: 13px;
+  }
+  html.dir-A .felt-bg:not(.shell-practice) .live-glance > .sf-wrap {
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  html.dir-A .felt-bg:not(.shell-practice) .live-dice .space-y-3 > :not(:last-child) {
+    margin-bottom: 8px;
+  }
+}
