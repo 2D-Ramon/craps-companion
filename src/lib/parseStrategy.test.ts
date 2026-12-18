@@ -158,6 +158,141 @@ test("the placeholder example reads the way the editor says it", () => {
   assert.equal(p.unparsed.length, 0);
 });
 
+test("seven-out, come-out, and point-on rules keep their triggers", () => {
+  const reset = parseStrategyText("Place across. On seven-out, reset.");
+  assert.equal(reset.rules[0]?.when.kind, "sevenOut");
+  assert.equal(reset.rules[0]?.action.kind, "reset");
+  assert.equal(ruleLine(reset.rules[0]), "On seven-out → Reset to starting bets");
+  assert.equal(reset.unparsed.length, 0);
+
+  const whileOn = parseStrategyText("Pass line $10. While the point is on, put up hard 8.");
+  assert.equal(whileOn.comeout[0]?.dollars, 10);
+  assert.equal(whileOn.rules[0]?.when.kind, "pointOn");
+  assert.equal(whileOn.rules[0]?.action.kind, "putUp");
+  assert.equal(whileOn.rules[0]?.action.target, "hard");
+  assert.equal(whileOn.rules[0]?.action.number, 8);
+  assert.equal(whileOn.unparsed.length, 0);
+
+  const whenOn = parseStrategyText("When the point is on, put up hard 8.");
+  assert.equal(whenOn.rules[0]?.when.kind, "pointOn");
+  assert.equal(ruleLine(whenOn.rules[0]), "While the point is on → Put up Hard 8");
+  assert.equal(whenOn.unparsed.length, 0);
+
+  const comeOut = parseStrategyText("Pass line. On come out, press pass line.");
+  assert.equal(comeOut.rules[0]?.when.kind, "comeout");
+  assert.equal(comeOut.rules[0]?.action.kind, "press");
+  assert.equal(comeOut.rules[0]?.action.target, "pass");
+  assert.equal(comeOut.unparsed.length, 0);
+});
+
+test("multi-number hardways and come wagers keep every number and dollar", () => {
+  const shared = parseStrategyText("$5 hard 6 and 8");
+  assert.deepEqual(
+    shared.point.filter((b) => b.kind === "hard").map((b) => [b.number, b.dollars]),
+    [
+      [6, 5],
+      [8, 5],
+    ],
+  );
+
+  const list = parseStrategyText("Hard 4, 6, 8, and 10 for $5");
+  assert.deepEqual(
+    list.point.filter((b) => b.kind === "hard").map((b) => [b.number, b.dollars]),
+    [
+      [4, 5],
+      [6, 5],
+      [8, 5],
+      [10, 5],
+    ],
+  );
+
+  const each = parseStrategyText("$5 hard 6 and $5 hard 8");
+  assert.deepEqual(
+    each.point.filter((b) => b.kind === "hard").map((b) => [b.number, b.dollars]),
+    [
+      [6, 5],
+      [8, 5],
+    ],
+  );
+
+  const come = parseStrategyText("$15 come bet with $30 odds");
+  assert.equal(come.point[0]?.kind, "come");
+  assert.equal(come.point[0]?.dollars, 15);
+  assert.equal(come.point[0]?.odds, true);
+  assert.equal(come.unparsed.length, 0);
+});
+
+test("a rule's trigger numbers stay separate from the bet it acts on", () => {
+  const press = parseStrategyText("Place 6 and 8. If 6 hits, press place 8.");
+  assert.deepEqual(press.rules[0]?.when.numbers, [6]);
+  assert.equal(press.rules[0]?.action.target, "place");
+  assert.equal(press.rules[0]?.action.number, 8);
+  assert.equal(press.rules[0]?.action.numbers, undefined);
+  assert.equal(ruleLine(press.rules[0]), "If 6 hits → Press Place 8");
+
+  const lay = parseStrategyText("Lay 4. If 7 rolls, press lay 4.");
+  assert.deepEqual(lay.rules[0]?.when.numbers, [7]);
+  assert.equal(lay.rules[0]?.when.kind, "roll");
+  assert.equal(lay.rules[0]?.action.target, "lay");
+  assert.equal(lay.rules[0]?.action.number, 4);
+  assert.equal(ruleLine(lay.rules[0]), "If 7 rolls → Press Lay 4");
+
+  const down = parseStrategyText("Lay 4 and 10. If 7 rolls, take down lay 10.");
+  assert.deepEqual(down.rules[0]?.when.numbers, [7]);
+  assert.equal(down.rules[0]?.action.kind, "takeDown");
+  assert.equal(down.rules[0]?.action.target, "lay");
+  assert.equal(down.rules[0]?.action.number, 10);
+  assert.equal(ruleLine(down.rules[0]), "If 7 rolls → Take down Lay 10");
+});
+
+test("dollars stay on their own bet, and one amount covers every number in the clause", () => {
+  const mixed = parseStrategyText(
+    "When the point is on, place $12 on the 6 and $12 on the 8, come bet with odds, $5 hard 6.",
+  );
+  assert.equal(mixed.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 12);
+  assert.equal(mixed.point.find((b) => b.kind === "place" && b.number === 8)?.dollars, 12);
+  assert.equal(mixed.point.find((b) => b.kind === "hard" && b.number === 6)?.dollars, 5);
+  assert.equal(mixed.point.find((b) => b.kind === "come")?.odds, true);
+  assert.equal(mixed.comeout.some((b) => b.kind === "place"), false);
+
+  assert.deepEqual(
+    parseStrategyText("Place $12 on 6 and 8").point.map((b) => [b.kind, b.number, b.dollars]),
+    [
+      ["place", 6, 12],
+      ["place", 8, 12],
+    ],
+  );
+  assert.deepEqual(
+    parseStrategyText("Buy $25 on 4 and 10").point.map((b) => [b.kind, b.number, b.dollars]),
+    [
+      ["buy", 4, 25],
+      ["buy", 10, 25],
+    ],
+  );
+  assert.deepEqual(
+    parseStrategyText("Lay $40 on 4 and 10").point.map((b) => [b.kind, b.number, b.dollars]),
+    [
+      ["lay", 4, 40],
+      ["lay", 10, 40],
+    ],
+  );
+});
+
+test("a comma before when switches from come-out to point", () => {
+  const p = parseStrategyText("On come out, pass line $10, when the point is on, place $12 on 6 and 8");
+  assert.equal(p.comeout.length, 1);
+  assert.equal(p.comeout[0]?.kind, "pass");
+  assert.equal(p.comeout[0]?.dollars, 10);
+  assert.equal(p.comeout.some((b) => b.kind === "place"), false);
+  assert.deepEqual(
+    p.point.filter((b) => b.kind === "place").map((b) => [b.number, b.dollars]),
+    [
+      [6, 12],
+      [8, 12],
+    ],
+  );
+});
+
 test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   const src = readFileSync(new URL("../app/api/strategy-parse/route.ts", import.meta.url), "utf8");
   assert.match(src, /buy \(4,5,9,10\)/);

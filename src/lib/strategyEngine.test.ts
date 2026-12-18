@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { replayTable } from "./lastRoll";
+import { parseStrategyText } from "./parseStrategy";
 import { hardPays, hardRollResult, settle } from "./payouts";
 import { betsAfterRoll, seedBets } from "./strategies";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
@@ -180,6 +181,56 @@ test("come-out leaves come, hard, and place bets off", () => {
   assert.equal(open.bets.come ?? 0, 0);
   assert.equal(open.bets.hard?.[4] ?? 0, 0);
   assert.equal(open.lastNet, 10);
+});
+
+test("a come-out roll that sets the point does not press bets that were off", () => {
+  const parsed = parseStrategyText(
+    "On come out, pass line $10. When the point is on, place $12 on the 6 and $12 on the 8. If 6 or 8 hits, press both.",
+  );
+  const custom = plan({
+    id: "custom-comeout-press",
+    name: parsed.name || "Press",
+    instructions: parsed.instructions,
+    comeout: parsed.comeout,
+    point: parsed.point,
+    rules: parsed.rules,
+  });
+  const set = play(custom, [pair(2, 4)]);
+  assert.equal(set.puck.on && set.puck.point, 6);
+  assert.equal(set.bets.place[6], 12);
+  assert.equal(set.bets.place[8], 12);
+  const next = play(custom, [pair(2, 4), pair(3, 5)]);
+  assert.equal(next.lastNet, 14);
+  assert.equal(next.bets.place[6], 24);
+  assert.equal(next.bets.place[8], 24);
+});
+
+test("an easy 6 loses a hard 6 and does not press it", () => {
+  const custom = plan({
+    id: "custom-hard-press",
+    name: "Hard 6 press",
+    instructions: ["hard 6"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "hard", phase: "point", number: 6, dollars: 5, odds: false })],
+    rules: [
+      {
+        id: "press-hard",
+        when: { kind: "hit", number: 6, numbers: [6] },
+        action: { kind: "press", target: "hard", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  const hard = play(custom, [pair(2, 3), pair(3, 3)]);
+  assert.equal(hard.puck.on && hard.puck.point, 5);
+  assert.equal(hard.lastNet, 45);
+  assert.equal(hard.bets.hard?.[6], 10);
+  const easy = play(custom, [pair(2, 3), pair(3, 3), pair(2, 4)]);
+  assert.equal(easy.lastNet, -10);
+  assert.equal(easy.bets.hard?.[6], 5);
+  const bare = play(custom, [pair(2, 3), roll(6)]);
+  assert.equal(bare.bets.hard?.[6], 5);
+  assert.equal(bare.lastNet, 0);
 });
 
 test("rule actions change the bet type they name", () => {

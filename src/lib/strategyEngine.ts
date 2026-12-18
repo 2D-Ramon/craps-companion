@@ -360,7 +360,13 @@ function slotUnit(custom: CustomStrategy, table: TableRules, slot: Slot): number
   return table.min;
 }
 
-function slotsForAction(a: StrategyAction, bets: OpenBets, roll: Roll, hitBox: Box | null): Slot[] {
+function slotsForAction(
+  a: StrategyAction,
+  bets: OpenBets,
+  roll: Roll,
+  hitBox: Box | null,
+  requireHardWin: boolean,
+): Slot[] {
   if (a.target === "all") {
     const slots: Slot[] = [];
     if (bets.pass) slots.push({ target: "pass" });
@@ -397,6 +403,10 @@ function slotsForAction(a: StrategyAction, bets: OpenBets, roll: Roll, hitBox: B
   const boxes = actionBoxes(a, hitBox);
   if (a.target === "come" && !boxes.length) return [{ target: "come" }];
   if (!boxes.length) return [];
+  if (a.target === "hard") {
+    const won = boxes.filter((n) => isHardWay(n) && (!requireHardWin || hardRollResult(roll, n) === "win"));
+    return won.map((box) => ({ target: "hard" as const, box }));
+  }
   return boxes.map((box) => ({ target: a.target as BetKind, box }));
 }
 
@@ -414,12 +424,25 @@ function shrinkSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, s
   writeSlot(bets, slot, toMin ? unit : Math.max(unit, cur - unit));
 }
 
+function numberWasUp(bets: OpenBets, n: number): boolean {
+  if (!(BOXES as number[]).includes(n)) return false;
+  const box = n as Box;
+  return (
+    (bets.place[box] ?? 0) > 0 ||
+    (bets.buy?.[box] ?? 0) > 0 ||
+    (bets.lay?.[box] ?? 0) > 0 ||
+    (bets.comeOn?.[box] ?? 0) > 0 ||
+    (isHardWay(box) && (bets.hard?.[box] ?? 0) > 0)
+  );
+}
+
 function matchWhen(
   w: StrategyWhen,
   puckBefore: Puck,
   call: RollCall,
   roll: Roll,
   hits: Partial<Record<Box, number>>,
+  before: OpenBets,
 ): boolean {
   if (w.kind === "comeout") return !puckBefore.on;
   if (w.kind === "pointOn") return puckBefore.on;
@@ -429,6 +452,12 @@ function matchWhen(
   if (w.kind === "roll") {
     const nums = whenNumbers(w);
     return nums.length ? nums.includes(roll.total) : roll.total === w.number;
+  }
+  const hitLike = w.kind === "hit" || w.kind === "hitsCount";
+  if (hitLike && !puckBefore.on) {
+    const nums = whenNumbers(w);
+    const check = nums.length ? nums : [roll.total];
+    if (!check.some((n) => numberWasUp(before, n))) return false;
   }
   if (w.kind === "hit") {
     const nums = whenNumbers(w);
@@ -453,6 +482,7 @@ function applyAction(
   custom: CustomStrategy,
   puckOn: boolean,
   roll: Roll,
+  whenKind: StrategyWhen["kind"],
 ) {
   if (a.kind === "sameBet" || a.kind === "off" || a.kind === "working") return;
   if (a.kind === "reset") {
@@ -469,7 +499,7 @@ function applyAction(
     bets.dontOdds = puckOn ? bets.dontOdds : 0;
     return;
   }
-  const slots = slotsForAction(a, bets, roll, hitBox);
+  const slots = slotsForAction(a, bets, roll, hitBox, whenKind === "hit" || whenKind === "hitsCount");
   if (a.kind === "takeDown") {
     if (a.target === "all") {
       bets.pass = 0;
@@ -586,13 +616,23 @@ export function afterRoll(
   const box = roll.total as Box;
   const isBox = BOXES.includes(box);
 
+  const beforeList: OpenBets = {
+    ...next,
+    place: { ...next.place },
+    buy: { ...next.buy },
+    lay: { ...next.lay },
+    comeOn: { ...next.comeOn },
+    hard: { ...(next.hard ?? {}) },
+  };
+
   if (puckBefore.on && isBox) {
+    const hardDecision = isHardWay(box) ? hardRollResult(roll, box) : "stay";
     const up =
       (next.place[box] ?? 0) > 0 ||
       (next.buy?.[box] ?? 0) > 0 ||
       (next.lay?.[box] ?? 0) > 0 ||
       (next.comeOn?.[box] ?? 0) > 0 ||
-      (isHardWay(box) && (next.hard?.[box] ?? 0) > 0);
+      (isHardWay(box) && (next.hard?.[box] ?? 0) > 0 && hardDecision === "win");
     if (up) nextHits[box] = (nextHits[box] ?? 0) + 1;
   }
 
@@ -612,8 +652,8 @@ export function afterRoll(
   }
 
   for (const rule of m.rules) {
-    if (!matchWhen(rule.when, puckBefore, call, roll, nextHits)) continue;
-    applyAction(rule.action, next, table, isBox ? box : null, m, call.puck.on, roll);
+    if (!matchWhen(rule.when, puckBefore, call, roll, nextHits, beforeList)) continue;
+    applyAction(rule.action, next, table, isBox ? box : null, m, call.puck.on, roll, rule.when.kind);
   }
 
   if (call.sevenOut) {
