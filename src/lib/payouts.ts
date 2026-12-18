@@ -1,7 +1,8 @@
-import type { Box, OpenBets, Puck, Roll, TableRules, Total } from "./types";
+import type { Box, HardWay, OpenBets, Puck, Roll, TableRules, Total } from "./types";
 import { applyRoll, isBox, type RollCall } from "./puck";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+const HARDWAYS: HardWay[] = [4, 6, 8, 10];
 
 /** Chips sitting on the layout. Pocket bank is total stack minus this. */
 export function workingAmount(bets: OpenBets | null | undefined): number {
@@ -20,6 +21,7 @@ export function workingAmount(bets: OpenBets | null | undefined): number {
     n += bets.comeOn?.[box] || 0;
     n += bets.comeOddsOn?.[box] || 0;
   }
+  for (const h of HARDWAYS) n += bets.hard?.[h] || 0;
   return n;
 }
 
@@ -36,6 +38,7 @@ export function emptyBets(): OpenBets {
     come: 0,
     comeOn: {},
     comeOddsOn: {},
+    hard: {},
   };
 }
 
@@ -101,6 +104,24 @@ export function layPays(box: Box, amt: number, vigUpFront = false): number {
   const win = layWinAmount(box, amt);
   if (vigUpFront) return win;
   return Math.max(0, win - layVig(box, amt));
+}
+
+/** Hard 4 and 10 pay 7:1. Hard 6 and 8 pay 9:1. The bet stays up. */
+export function hardPays(n: HardWay, amount: number): number {
+  if (amount <= 0) return 0;
+  return amount * (n === 4 || n === 10 ? 7 : 9);
+}
+
+/**
+ * What a hardway does on this roll.
+ * A total with no dice pair cannot tell hard from easy, so the bet stays up.
+ * A 7 loses every hardway. Any other total leaves that hardway alone.
+ */
+export function hardRollResult(roll: Roll, n: HardWay): "win" | "lose" | "stay" {
+  if (roll.total === 7) return "lose";
+  if (roll.total !== n) return "stay";
+  if (roll.a == null || roll.b == null) return "stay";
+  return roll.a === roll.b ? "win" : "lose";
 }
 
 export function placePays(box: Box, amount: number): number {
@@ -202,6 +223,29 @@ function resolveCome(
   return delta;
 }
 
+/** Hardways on the layout. Off hardways are not on the layout, so they are skipped. */
+function resolveHard(next: OpenBets, roll: Roll, marks: SettleMark[]): number {
+  let delta = 0;
+  const hard = { ...(next.hard ?? {}) };
+  for (const n of HARDWAYS) {
+    const amt = hard[n] ?? 0;
+    if (!amt) continue;
+    const result = hardRollResult(roll, n);
+    if (result === "stay") continue;
+    if (result === "win") {
+      const pay = hardPays(n, amt);
+      delta += pay;
+      note(marks, `hard:${n}`, "paid", amt, undefined, pay);
+      continue;
+    }
+    delta -= amt;
+    note(marks, `hard:${n}`, "lost", amt);
+    delete hard[n];
+  }
+  next.hard = hard;
+  return delta;
+}
+
 export function settle(
   bets: OpenBets,
   puck: Puck,
@@ -223,8 +267,11 @@ export function settle(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    hard: { ...(bets.hard ?? {}) },
   };
   const come = bets.come ?? 0;
+
+  delta += resolveHard(next, roll, marks);
 
   if (bets.field) {
     const win = fieldPays(roll.total, bets.field, table);

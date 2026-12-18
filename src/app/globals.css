@@ -1513,7 +1513,7 @@ button {
 
 .sf-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 68px;
+  grid-template-columns: minmax(0, 1fr) 76px;
   gap: 3px;
 }
 
@@ -1610,11 +1610,19 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 2px;
-  padding: 0 3px;
+  min-height: 20px;
+  padding: 1px 3px;
   border-bottom: 1px solid color-mix(in srgb, var(--sf-line) 45%, transparent);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 800;
   color: var(--ink);
+}
+
+.sf-hard-cell .sf-chip {
+  height: 15px;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 9px;
 }
 
 .sf-hard-cell:last-child {

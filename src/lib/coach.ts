@@ -28,6 +28,9 @@ export function coachLine(session: Session, custom: CustomStrategy | null): stri
     if (b.buy?.[n]) bits.push(`buy ${n} $${Math.round(b.buy[n]!)}`);
     if (b.lay?.[n]) bits.push(`lay ${n} $${Math.round(b.lay[n]!)}`);
   }
+  for (const n of [4, 6, 8, 10] as const) {
+    if (b.hard?.[n]) bits.push(`hard ${n} $${Math.round(b.hard[n])}`);
+  }
   const table = bits.length ? bits.join(" · ") : "no chips out (track)";
   const next = nextRule(session, custom);
   return `${phase}: ${table}.${next ? ` Next: ${next}.` : ""}`;

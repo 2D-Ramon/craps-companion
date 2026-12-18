@@ -47,6 +47,7 @@ export default function HomePage() {
   const [point, setPoint] = useState<4 | 5 | 6 | 8 | 9 | 10>(4);
   const [fieldHigh, setFieldHigh] = useState(false);
   const [err, setErr] = useState("");
+  const [editingStrategy, setEditingStrategy] = useState(false);
 
   const goal = (kind: GoalKind | "none", value: string): Goal | null =>
     kind === "none" ? null : { kind, value: Number(value) };
@@ -234,22 +235,25 @@ export default function HomePage() {
         value={strategyId}
         onChange={setStrategyId}
         tableMin={Number(min) || 10}
+        onEditingChange={setEditingStrategy}
       />
 
       {err && (
         <p className="rounded-lg bg-danger/20 border border-danger px-3 py-2 text-sm">{err}</p>
       )}
 
-      <div className="sticky bottom-[4.6rem] z-[15] -mx-1 pt-2">
-        <button
-          type="button"
-          onClick={() => go()}
-          className="w-full h-16 rounded-xl pit-btn-gold text-lg shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-        >
-          Start session
-          <span className="block text-xs font-semibold opacity-80">{stratName}</span>
-        </button>
-      </div>
+      {editingStrategy ? null : (
+        <div className="sticky bottom-[4.6rem] z-[15] -mx-1 pt-2">
+          <button
+            type="button"
+            onClick={() => go()}
+            className="w-full h-16 rounded-xl pit-btn-gold text-lg shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          >
+            Start session
+            <span className="block text-xs font-semibold opacity-80">{stratName}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

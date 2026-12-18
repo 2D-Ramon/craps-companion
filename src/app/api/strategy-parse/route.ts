@@ -9,35 +9,47 @@ import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-const SYSTEM = `You convert craps strategy instructions (typed or spoken, maybe several clips) into JSON.
+export const STRATEGY_PARSE_SYSTEM = `You convert craps strategy instructions (typed or spoken, maybe several clips) into JSON.
 The player is building a real rail strategy with moving parts — not just a flat list of numbers.
 
 Phases:
-- comeout: puck off (Pass / Don't Pass usually live here)
-- point: after a point is established (place, field, come)
+- comeout: puck off. Pass and Don't Pass live here. Other bets stay off.
+- point: after a point is established. Place, buy, lay, field, come, and hard ways live here.
 
-Bets: pass, dont, field, place (4,5,6,8,9,10), come, hard.
-workingComeout: true if place bets stay working on come out.
-odds: true if they want odds behind pass/don't/come.
+Bets: pass, dont, field, place (4,5,6,8,9,10), buy (4,5,9,10), lay (4,5,6,8,9,10), come, hard (4,6,8,10).
+dollars: the wager. "$10", "12 dollars", and "5 bucks" are dollars on that bet. Never treat a dollar amount as a box or bet number.
+workingComeout: true only if they say the bet stays working on the come-out.
+odds: true on pass, don't pass, and come when they want odds.
 
-Rules (if / when / after):
+Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
+Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
+Three Point Molly = pass with odds on the come-out, plus a come bet with odds while the point is on.
+
+Rules (if / when / after). Use the trigger they actually said:
 when.kind: comeout | pointOn | pointSet | pointMade | sevenOut | hit | hitsCount | roll
-when.number: box or roll total
-when.hits: N for hitsCount
-action.kind: press | powerPress | regress | decrease | sameBet | takeDown | putUp | off | working | reset
-action.target: pass | dont | field | place | come | hard | this | all
-action.number: box if needed
+when.numbers: every number the rule covers (both, either, and, inside). Do not keep only the first.
+when.number: the first of those, or the roll total for "if 11 rolls"
+when.hits: N for hitsCount. "twice" and "the second hit" are 2. "three hits" is 3.
+action.kind: press | powerPress | regress | decrease | takeDown | putUp | reset
+Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
+action.target: pass | dont | field | place | buy | lay | come | hard | this | all
+Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
+action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
+If there is no single number, set target to field, pass, dont, come, all, or this so it matches a real choice.
 
 Iron Cross = place 5,6,8 + field on point.
 Inside = 5,6,8,9. Across = 4,5,6,8,9,10. Outside = 4,5,9,10.
 Never set both pass and dont unless they clearly hedge.
+One sentence can be come-out and then point-on. "Pass line $10 on the come out, then place $12 on the 6 and $12 on the 8" is pass 10 on comeout, place 6 for 12 and place 8 for 12 on point. No place 10.
+unparsed: every fragment you could not turn into a bet or a rule. Never drop it and never guess a bet from a dollar amount.
 
 JSON only:
 {
   "name": "short name",
-  "comeout": [{"kind":"pass","phase":"comeout","workingComeout":false,"odds":true,"units":1}],
-  "point": [{"kind":"place","number":6,"phase":"point","workingComeout":false,"odds":false,"units":1}],
-  "rules": [{"when":{"kind":"hit","number":6},"action":{"kind":"press","target":"place","number":6},"note":""}]
+  "comeout": [{"kind":"pass","phase":"comeout","workingComeout":false,"odds":true,"units":1,"dollars":10}],
+  "point": [{"kind":"place","number":6,"phase":"point","workingComeout":false,"odds":false,"units":1,"dollars":12},{"kind":"come","phase":"point","odds":true,"units":1},{"kind":"hard","number":8,"phase":"point","odds":false,"units":1,"dollars":5}],
+  "rules": [{"when":{"kind":"hitsCount","number":6,"numbers":[6,8],"hits":2},"action":{"kind":"press","target":"place","number":6,"numbers":[6,8]},"note":""}],
+  "unparsed": []
 }`;
 
 function hydrateBets(raw: unknown): StartBet[] {
@@ -74,6 +86,9 @@ function hydrateRules(raw: unknown): StrategyRule[] {
         kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
         target: (action.target as StrategyRule["action"]["target"]) || "place",
         number: action.number != null ? (Number(action.number) as Box) : undefined,
+        numbers: Array.isArray(action.numbers)
+          ? (action.numbers.map(Number).filter((n) => [4, 5, 6, 8, 9, 10].includes(n)) as Box[])
+          : undefined,
         units: action.units != null ? Number(action.units) : undefined,
       },
       note: String(r.note ?? ""),
@@ -116,7 +131,7 @@ export async function POST(req: Request) {
         temperature: 0,
         response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: SYSTEM },
+          { role: "system", content: STRATEGY_PARSE_SYSTEM },
           {
             role: "user",
             content: instructions.map((c, i) => `${i + 1}. ${c}`).join("\n"),
@@ -140,7 +155,11 @@ export async function POST(req: Request) {
       dont?: boolean;
       field?: boolean;
       place?: number[];
+      unparsed?: unknown;
     };
+    const aiUnparsed = Array.isArray(parsed.unparsed)
+      ? parsed.unparsed.map((s) => String(s).trim()).filter(Boolean)
+      : [];
     const comeout = hydrateBets(parsed.comeout);
     const point = hydrateBets(parsed.point);
     const rules = hydrateRules(parsed.rules);
@@ -155,12 +174,17 @@ export async function POST(req: Request) {
         point,
         rules,
         instructions,
+        unparsed: aiUnparsed.length ? aiUnparsed : fallback.unparsed,
       }),
       comeout: comeout.length ? comeout : fallback.comeout,
       point: point.length ? point : fallback.point,
       rules: rules.length ? rules : fallback.rules,
     });
-    return NextResponse.json({ ...merged, source: "ai" });
+    return NextResponse.json({
+      ...merged,
+      unparsed: Array.isArray(parsed.unparsed) ? aiUnparsed : fallback.unparsed,
+      source: "ai",
+    });
   } catch {
     return NextResponse.json({ ...fallback, source: "local" });
   }

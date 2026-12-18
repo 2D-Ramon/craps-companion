@@ -4,6 +4,7 @@ import type {
   BetPhase,
   Box,
   CustomStrategy,
+  HardWay,
   OpenBets,
   Puck,
   Roll,
@@ -14,10 +15,15 @@ import type {
   TableRules,
   WhenKind,
 } from "./types";
-import { emptyBets } from "./payouts";
+import { emptyBets, hardRollResult, oddsMultiple } from "./payouts";
 import type { RollCall } from "./puck";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+const HARDWAYS: HardWay[] = [4, 6, 8, 10];
+
+export function isHardWay(n: number | undefined): n is HardWay {
+  return n === 4 || n === 6 || n === 8 || n === 10;
+}
 
 export function rid(): string {
   try {
@@ -117,27 +123,48 @@ export function whenNumbers(w: StrategyWhen): number[] {
 
 export function whenLabel(w: StrategyWhen): string {
   const nums = whenNumbers(w);
-  const ntxt = nums.length ? nums.join(", ") : "a number";
+  const ntxt = nums.length > 1 ? nums.join(" or ") : nums.length === 1 ? String(nums[0]) : "";
   if (w.kind === "comeout") return "On come out";
-  if (w.kind === "pointOn") return "While point is on";
+  if (w.kind === "pointOn") return "While the point is on";
   if (w.kind === "pointSet") return "When the point is set";
   if (w.kind === "pointMade") return "When the point is made";
   if (w.kind === "sevenOut") return "On seven-out";
-  if (w.kind === "hit") return `If ${ntxt} hits`;
+  if (w.kind === "hit") return ntxt ? `If ${ntxt} hits` : "If a number hits";
   if (w.kind === "hitsCount") {
-    return `After ${w.hits ?? 2} hits on ${ntxt}`;
+    const hits = w.hits ?? 2;
+    const times = hits === 1 ? "once" : hits === 2 ? "twice" : hits === 3 ? "three times" : `${hits} times`;
+    return ntxt ? `If ${ntxt} hits ${times}` : `If a number hits ${times}`;
   }
-  if (w.kind === "roll") return `If the roll is ${ntxt}`;
+  if (w.kind === "roll") return ntxt ? `If ${ntxt} rolls` : "If the roll is";
   return "When";
 }
 
+/** The bet named in a rule, in the same words as the editor's Target list. */
+export function actionTargetLabel(a: StrategyAction): string {
+  if (a.target === "this") return "that bet";
+  if (a.target === "all") return "all bets";
+  const nums = (a.numbers?.length ? a.numbers : a.number != null ? [a.number] : []) as number[];
+  if (
+    nums.length > 1 &&
+    (a.target === "place" || a.target === "buy" || a.target === "lay" || a.target === "hard" || a.target === "come")
+  ) {
+    const name =
+      a.target === "place"
+        ? "Place"
+        : a.target === "buy"
+          ? "Buy"
+          : a.target === "lay"
+            ? "Lay"
+            : a.target === "hard"
+              ? "Hard"
+              : "Come";
+    return `${name} ${nums.join(" and ")}`;
+  }
+  return kindLabel(a.target, a.number);
+}
+
 export function actionLabel(a: StrategyAction): string {
-  const tgt =
-    a.target === "this"
-      ? "that bet"
-      : a.target === "all"
-        ? "all bets"
-        : kindLabel(a.target, a.number);
+  const tgt = actionTargetLabel(a);
   if (a.kind === "press") return `Press ${tgt}`;
   if (a.kind === "powerPress") return `Power press ${tgt}`;
   if (a.kind === "regress") return `Regress ${tgt} to min`;
@@ -187,6 +214,20 @@ export function betAmount(b: StartBet, table: TableRules): number {
 function applyStartList(bets: OpenBets, list: StartBet[], table: TableRules, puckOn: boolean) {
   for (const b of list) {
     const onComeout = !puckOn;
+    const amt = betAmount(b, table);
+    // Come is a point-on bet. It can sit in either list and still waits for a point.
+    if (b.kind === "come") {
+      if (!puckOn) continue;
+      if (!bets.come) bets.come = amt;
+      continue;
+    }
+    // Hard ways stay off on the come-out unless this bet is marked working.
+    if (b.kind === "hard" && isHardWay(b.number)) {
+      if (!puckOn && !b.workingComeout) continue;
+      bets.hard = bets.hard ?? {};
+      bets.hard[b.number] = amt;
+      continue;
+    }
     if (b.phase === "point" && onComeout) continue;
     if (b.phase === "comeout" && puckOn && b.kind !== "pass" && b.kind !== "dont") continue;
     if (
@@ -198,7 +239,6 @@ function applyStartList(bets: OpenBets, list: StartBet[], table: TableRules, puc
     ) {
       continue;
     }
-    const amt = betAmount(b, table);
     if (b.kind === "pass") bets.pass = amt;
     if (b.kind === "dont") bets.dont = amt;
     if (b.kind === "field") bets.field = amt;
@@ -229,18 +269,149 @@ export function mergeStartBets(into: OpenBets, list: StartBet[], table: TableRul
   applyStartList(into, list, table, puckOn);
 }
 
-function bumpPlace(bets: OpenBets, box: Box, table: TableRules, mult: number) {
-  const cur = bets.place[box] ?? 0;
-  const u = placeUnit(box, table.min);
-  const next = Math.max(u, cur + u * mult);
-  bets.place[box] = next;
+type Slot = {
+  target: BetKind;
+  box?: Box;
+};
+
+function actionBoxes(a: StrategyAction, hitBox: Box | null): Box[] {
+  if (a.numbers?.length) return a.numbers;
+  if (a.number != null) return [a.number];
+  // A come bet with no number is the flat in the come area, not the come point the roll just hit.
+  if (hitBox && (a.target === "this" || a.target === "place" || a.target === "buy" || a.target === "lay" || a.target === "hard")) {
+    return [hitBox];
+  }
+  return [];
 }
 
-function shrinkPlace(bets: OpenBets, box: Box, table: TableRules, toMin: boolean) {
-  const u = placeUnit(box, table.min);
-  const cur = bets.place[box] ?? 0;
+function readSlot(bets: OpenBets, slot: Slot): number {
+  if (slot.target === "pass") return bets.pass || 0;
+  if (slot.target === "dont") return bets.dont || 0;
+  if (slot.target === "field") return bets.field || 0;
+  if (slot.target === "come") {
+    if (slot.box) return bets.comeOn?.[slot.box] || 0;
+    return bets.come || 0;
+  }
+  if (!slot.box) return 0;
+  if (slot.target === "place") return bets.place?.[slot.box] || 0;
+  if (slot.target === "buy") return bets.buy?.[slot.box] || 0;
+  if (slot.target === "lay") return bets.lay?.[slot.box] || 0;
+  if (slot.target === "hard" && isHardWay(slot.box)) return bets.hard?.[slot.box] || 0;
+  return 0;
+}
+
+function writeSlot(bets: OpenBets, slot: Slot, amount: number) {
+  const n = amount > 0 ? amount : 0;
+  if (slot.target === "pass") {
+    bets.pass = n;
+    return;
+  }
+  if (slot.target === "dont") {
+    bets.dont = n;
+    return;
+  }
+  if (slot.target === "field") {
+    bets.field = n;
+    return;
+  }
+  if (slot.target === "come") {
+    if (slot.box) {
+      if (n) bets.comeOn[slot.box] = n;
+      else {
+        delete bets.comeOn[slot.box];
+        delete bets.comeOddsOn[slot.box];
+      }
+    } else bets.come = n;
+    return;
+  }
+  if (!slot.box) return;
+  if (slot.target === "place") {
+    if (n) bets.place[slot.box] = n;
+    else delete bets.place[slot.box];
+    return;
+  }
+  if (slot.target === "buy") {
+    bets.buy = bets.buy ?? {};
+    if (n) bets.buy[slot.box] = n;
+    else delete bets.buy[slot.box];
+    return;
+  }
+  if (slot.target === "lay") {
+    bets.lay = bets.lay ?? {};
+    if (n) bets.lay[slot.box] = n;
+    else delete bets.lay[slot.box];
+    return;
+  }
+  if (slot.target === "hard" && isHardWay(slot.box)) {
+    bets.hard = bets.hard ?? {};
+    if (n) bets.hard[slot.box] = n;
+    else delete bets.hard[slot.box];
+  }
+}
+
+function slotUnit(custom: CustomStrategy, table: TableRules, slot: Slot): number {
+  if ((slot.target === "place" || slot.target === "buy" || slot.target === "lay") && slot.box) {
+    return placeUnit(slot.box, table.min);
+  }
+  const found = [...custom.comeout, ...custom.point].find(
+    (b) => b.kind === slot.target && (slot.box == null || b.number == null || b.number === slot.box),
+  );
+  if (found?.dollars && found.dollars > 0) return Math.round(found.dollars);
+  return table.min;
+}
+
+function slotsForAction(a: StrategyAction, bets: OpenBets, roll: Roll, hitBox: Box | null): Slot[] {
+  if (a.target === "all") {
+    const slots: Slot[] = [];
+    if (bets.pass) slots.push({ target: "pass" });
+    if (bets.dont) slots.push({ target: "dont" });
+    if (bets.field) slots.push({ target: "field" });
+    if (bets.come) slots.push({ target: "come" });
+    for (const n of BOXES) {
+      if (bets.place?.[n]) slots.push({ target: "place", box: n });
+      if (bets.buy?.[n]) slots.push({ target: "buy", box: n });
+      if (bets.lay?.[n]) slots.push({ target: "lay", box: n });
+      if (bets.comeOn?.[n]) slots.push({ target: "come", box: n });
+    }
+    for (const n of HARDWAYS) {
+      if (bets.hard?.[n]) slots.push({ target: "hard", box: n });
+    }
+    return slots;
+  }
+  if (a.target === "pass" || a.target === "dont" || a.target === "field") return [{ target: a.target }];
+  if (a.target === "this") {
+    const slots: Slot[] = [];
+    if (hitBox) {
+      if (bets.place?.[hitBox]) slots.push({ target: "place", box: hitBox });
+      if (bets.buy?.[hitBox]) slots.push({ target: "buy", box: hitBox });
+      if (bets.lay?.[hitBox]) slots.push({ target: "lay", box: hitBox });
+      if (bets.comeOn?.[hitBox]) slots.push({ target: "come", box: hitBox });
+      if (isHardWay(hitBox) && bets.hard?.[hitBox] && hardRollResult(roll, hitBox) === "win") {
+        slots.push({ target: "hard", box: hitBox });
+      }
+    }
+    if (!slots.length && bets.field) slots.push({ target: "field" });
+    if (!slots.length && bets.pass) slots.push({ target: "pass" });
+    return slots;
+  }
+  const boxes = actionBoxes(a, hitBox);
+  if (a.target === "come" && !boxes.length) return [{ target: "come" }];
+  if (!boxes.length) return [];
+  return boxes.map((box) => ({ target: a.target as BetKind, box }));
+}
+
+function pressSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, mult: number, create: boolean) {
+  const unit = slotUnit(custom, table, slot);
+  const cur = readSlot(bets, slot);
+  if (!cur && !create) return;
+  writeSlot(bets, slot, Math.max(unit, cur + unit * mult));
+}
+
+function shrinkSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, toMin: boolean) {
+  const unit = slotUnit(custom, table, slot);
+  const cur = readSlot(bets, slot);
   if (!cur) return;
-  bets.place[box] = toMin ? u : Math.max(u, cur - u);
+  writeSlot(bets, slot, toMin ? unit : Math.max(unit, cur - unit));
 }
 
 function matchWhen(
@@ -281,8 +452,9 @@ function applyAction(
   hitBox: Box | null,
   custom: CustomStrategy,
   puckOn: boolean,
+  roll: Roll,
 ) {
-  const box = (a.number ?? hitBox) as Box | null;
+  if (a.kind === "sameBet" || a.kind === "off" || a.kind === "working") return;
   if (a.kind === "reset") {
     const fresh = seedFromPlan(custom, table, puckOn);
     bets.pass = fresh.pass;
@@ -291,44 +463,104 @@ function applyAction(
     bets.place = fresh.place;
     bets.buy = fresh.buy;
     bets.lay = fresh.lay;
+    bets.hard = { ...(fresh.hard ?? {}) };
+    bets.come = fresh.come ?? 0;
     bets.passOdds = puckOn ? bets.passOdds : 0;
     bets.dontOdds = puckOn ? bets.dontOdds : 0;
     return;
   }
+  const slots = slotsForAction(a, bets, roll, hitBox);
   if (a.kind === "takeDown") {
-    if (a.target === "field" || a.target === "all") bets.field = 0;
-    if (a.target === "pass") bets.pass = 0;
-    if (a.target === "dont") bets.dont = 0;
-    if ((a.target === "place" || a.target === "this" || a.target === "all") && box) {
-      delete bets.place[box];
-    }
     if (a.target === "all") {
+      bets.pass = 0;
+      bets.passOdds = 0;
+      bets.dont = 0;
+      bets.dontOdds = 0;
+      bets.field = 0;
       bets.place = {};
       bets.buy = {};
       bets.lay = {};
+      bets.hard = {};
+      bets.come = 0;
+      bets.comeOn = {};
+      bets.comeOddsOn = {};
+      return;
     }
-    if (a.target === "buy" && box) delete bets.buy[box];
-    if (a.target === "lay" && box) delete bets.lay[box];
+    for (const slot of slots) writeSlot(bets, slot, 0);
     return;
   }
-  if (a.kind === "putUp" && box) {
-    bets.place[box] = placeUnit(box, table.min) * (a.units ?? 1);
+  if (a.kind === "putUp") {
+    for (const slot of slots) {
+      const unit = slotUnit(custom, table, slot) * (a.units ?? 1);
+      writeSlot(bets, slot, unit);
+    }
     return;
   }
-  if ((a.kind === "press" || a.kind === "powerPress") && box) {
-    bumpPlace(bets, box, table, a.kind === "powerPress" ? 2 : 1);
+  if (a.kind === "press" || a.kind === "powerPress") {
+    for (const slot of slots) pressSlot(bets, custom, table, slot, a.kind === "powerPress" ? 2 : 1, false);
     return;
   }
-  if (a.kind === "regress" && box) {
-    shrinkPlace(bets, box, table, true);
+  if (a.kind === "regress") {
+    for (const slot of slots) shrinkSlot(bets, custom, table, slot, true);
     return;
   }
-  if (a.kind === "decrease" && box) {
-    shrinkPlace(bets, box, table, false);
+  if (a.kind === "decrease") {
+    for (const slot of slots) shrinkSlot(bets, custom, table, slot, false);
   }
 }
 
 export type HitMap = Partial<Record<Box, number>>;
+
+function planBets(m: CustomStrategy): StartBet[] {
+  return [...m.comeout, ...m.point];
+}
+
+function planCome(m: CustomStrategy): StartBet | undefined {
+  return planBets(m).find((b) => b.kind === "come");
+}
+
+/** Three Point Molly keeps pass plus two come points, then stops betting come. */
+function comePointLimit(m: CustomStrategy): number | null {
+  const text = `${m.name} ${(m.instructions ?? []).join(" ")}`.toLowerCase();
+  if (/\b(?:3|three)[-\s]?point\s+molly\b|\bmolly\b/.test(text)) return 2;
+  return null;
+}
+
+function comePoints(bets: OpenBets): number {
+  return BOXES.reduce((n, box) => n + ((bets.comeOn?.[box] ?? 0) > 0 ? 1 : 0), 0);
+}
+
+/** Keep one come flat in the come area while the point is on. Odds follow a come point. */
+function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules) {
+  const come = planCome(m);
+  if (!come) return;
+  if (come.odds) {
+    for (const box of BOXES) {
+      const flat = next.comeOn?.[box] ?? 0;
+      if (flat > 0 && !(next.comeOddsOn?.[box] ?? 0)) {
+        next.comeOddsOn[box] = flat * oddsMultiple(box, table);
+      }
+    }
+  }
+  const limit = comePointLimit(m);
+  if (limit != null && comePoints(next) >= limit) {
+    next.come = 0;
+    return;
+  }
+  if (!next.come) next.come = betAmount(come, table);
+}
+
+/** An easy way takes the hardway down. The plan puts that bet back for the next roll. */
+function restoreHard(next: OpenBets, m: CustomStrategy, table: TableRules, roll: Roll) {
+  for (const b of planBets(m)) {
+    if (b.kind !== "hard" || !isHardWay(b.number)) continue;
+    if ((next.hard?.[b.number] ?? 0) > 0) continue;
+    if (hardRollResult(roll, b.number) !== "lose") continue;
+    if (roll.total !== b.number) continue;
+    next.hard = next.hard ?? {};
+    next.hard[b.number] = betAmount(b, table);
+  }
+}
 
 export function afterRoll(
   custom: CustomStrategy,
@@ -348,29 +580,40 @@ export function afterRoll(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    hard: { ...(bets.hard ?? {}) },
   };
   const nextHits: HitMap = { ...hits };
   const box = roll.total as Box;
   const isBox = BOXES.includes(box);
 
-  if (puckBefore.on && isBox && (next.place[box] ?? 0) > 0) {
-    nextHits[box] = (nextHits[box] ?? 0) + 1;
+  if (puckBefore.on && isBox) {
+    const up =
+      (next.place[box] ?? 0) > 0 ||
+      (next.buy?.[box] ?? 0) > 0 ||
+      (next.lay?.[box] ?? 0) > 0 ||
+      (next.comeOn?.[box] ?? 0) > 0 ||
+      (isHardWay(box) && (next.hard?.[box] ?? 0) > 0);
+    if (up) nextHits[box] = (nextHits[box] ?? 0) + 1;
   }
 
   if (!puckBefore.on && call.puck.on) {
     applyStartList(next, m.point, table, true);
+    applyStartList(
+      next,
+      m.comeout.filter((b) => b.kind === "come" || b.kind === "hard"),
+      table,
+      true,
+    );
+  }
+
+  if (call.puck.on) {
+    maintainCome(next, m, table);
+    restoreHard(next, m, table, roll);
   }
 
   for (const rule of m.rules) {
     if (!matchWhen(rule.when, puckBefore, call, roll, nextHits)) continue;
-    applyAction(
-      rule.action,
-      next,
-      table,
-      isBox ? box : null,
-      m,
-      call.puck.on,
-    );
+    applyAction(rule.action, next, table, isBox ? box : null, m, call.puck.on, roll);
   }
 
   if (call.sevenOut) {
@@ -380,29 +623,39 @@ export function afterRoll(
     };
   }
 
+  if (!call.puck.on) {
+    next.come = 0;
+    next.comeOddsOn = {};
+  }
+
   return { bets: next, hits: nextHits };
 }
 
 export const WHEN_OPTIONS: { id: WhenKind; label: string }[] = [
   { id: "comeout", label: "On come out" },
-  { id: "pointSet", label: "When point is set" },
-  { id: "pointOn", label: "While point is on" },
+  { id: "pointSet", label: "When the point is set" },
+  { id: "pointOn", label: "While the point is on" },
   { id: "hit", label: "If a number hits" },
-  { id: "hitsCount", label: "After this many hits" },
+  { id: "hitsCount", label: "If it hits this many times" },
   { id: "roll", label: "If the roll is" },
-  { id: "pointMade", label: "When point is made" },
+  { id: "pointMade", label: "When the point is made" },
   { id: "sevenOut", label: "On seven-out" },
 ];
 
+/** Actions the engine actually runs. Same bet, mark off, and mark working are not offered. */
 export const ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
-  { id: "press", label: "Press (increase)" },
+  { id: "press", label: "Press" },
   { id: "powerPress", label: "Power press" },
   { id: "decrease", label: "Decrease" },
   { id: "regress", label: "Regress to min" },
-  { id: "sameBet", label: "Same bet / collect" },
   { id: "takeDown", label: "Take down" },
   { id: "putUp", label: "Put up" },
+  { id: "reset", label: "Reset to starting bets" },
+];
+
+/** Kept so a saved strategy that still has one of these can be shown, not offered for new rules. */
+export const LEGACY_ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
+  { id: "sameBet", label: "Same bet / collect" },
   { id: "off", label: "Mark off" },
   { id: "working", label: "Mark working" },
-  { id: "reset", label: "Reset to start bets" },
 ];
