@@ -4,7 +4,9 @@ import { useRef, useState, type ReactNode } from "react";
 import { parseInstructions } from "@/lib/parseStrategy";
 import {
   ACTION_OPTIONS,
+  LEGACY_ACTION_OPTIONS,
   WHEN_OPTIONS,
+  actionTargetLabel,
   kindLabel,
   phaseLabel,
   rid,
@@ -19,11 +21,11 @@ import type {
   BetPhase,
   Box,
   CustomStrategy,
+  HardWay,
   StartBet,
   StrategyAction,
   StrategyId,
   StrategyRule,
-  StrategyWhen,
   WhenKind,
 } from "@/lib/types";
 
@@ -75,6 +77,7 @@ function DollarsInput({
 
 const PLACE: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY: Box[] = [4, 5, 9, 10];
+const HARD: HardWay[] = [4, 6, 8, 10];
 const ROLLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const KINDS: BetKind[] = ["pass", "dont", "field", "come"];
 
@@ -113,6 +116,7 @@ export function StrategyBuilder({
   const [comeout, setComeout] = useState<StartBet[]>([]);
   const [point, setPoint] = useState<StartBet[]>([]);
   const [rules, setRules] = useState<StrategyRule[]>([]);
+  const [unparsed, setUnparsed] = useState<string[]>([]);
   const wantListen = useRef(false);
   const recRef = useRef<SpeechRec | null>(null);
   const committedRef = useRef("");
@@ -252,6 +256,7 @@ export function StrategyBuilder({
         dont?: boolean;
         field?: boolean;
         place?: Box[];
+        unparsed?: string[];
         error?: string;
       };
       const local = parseInstructions(all);
@@ -259,6 +264,7 @@ export function StrategyBuilder({
       setComeout(data.comeout?.length ? data.comeout : local.comeout);
       setPoint(data.point?.length ? data.point : local.point);
       setRules(data.rules?.length ? data.rules : local.rules);
+      setUnparsed(data.unparsed?.length ? data.unparsed : local.unparsed ?? []);
       if (!data.comeout?.length && !local.comeout.length && local.pass) {
         setComeout([startBet("pass", "comeout", { odds: true })]);
       }
@@ -269,6 +275,7 @@ export function StrategyBuilder({
       setComeout(local.comeout);
       setPoint(local.point);
       setRules(local.rules);
+      setUnparsed(local.unparsed ?? []);
       setStep("preview");
     } finally {
       setBuilding(false);
@@ -310,6 +317,7 @@ export function StrategyBuilder({
         setPoint={setPoint}
         rules={rules}
         setRules={setRules}
+        unparsed={unparsed}
         clips={clips}
         err={err}
         onBack={() => setStep("collect")}
@@ -323,8 +331,8 @@ export function StrategyBuilder({
     <div className="mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-3">
       <p className="font-semibold text-gold">Create a strategy</p>
       <p className="text-xs text-muted">
-        Speak one piece at a time. Listening stays on until you press Stop. Then add another
-        instruction, or start the strategy to preview and edit.
+        Say it the way you&apos;d tell the dealer. Listening stays on until you press Stop. Example: On
+        come out, pass line. When the point is on, place 6 and 8. If 6 hits twice, press.
       </p>
       <label className="block text-sm">
         Name (optional until preview)
@@ -369,7 +377,7 @@ export function StrategyBuilder({
             setInterim("");
           }}
           rows={3}
-          placeholder='e.g. "On come out, pass line" then add "When the point is on, place 6 and 8. If 6 hits twice, press."'
+          placeholder='On come out, pass line $10. When the point is on, place $12 on the 6 and $12 on the 8. If 6 hits twice, press.'
           className="mt-1 w-full rounded-lg bg-black/30 border border-gold/25 px-3 py-2 text-base"
         />
       </label>
@@ -419,6 +427,7 @@ function Preview({
   setPoint,
   rules,
   setRules,
+  unparsed,
   clips,
   err,
   onBack,
@@ -434,6 +443,7 @@ function Preview({
   setPoint: (v: StartBet[]) => void;
   rules: StrategyRule[];
   setRules: (v: StrategyRule[]) => void;
+  unparsed: string[];
   clips: string[];
   err: string;
   onBack: () => void;
@@ -444,9 +454,22 @@ function Preview({
     <div className="mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-4">
       <p className="font-semibold text-gold">Preview — confirm or edit</p>
       <p className="text-xs text-muted">
-        Come-out bets vs point-on bets, then if / when / press / regress. Fix anything the mic or
-        text got wrong.
+        Come-out bets, then bets for when the point is on, then if / when. The lines read the way
+        you&apos;d say them. Fix anything that came out wrong.
       </p>
+      {unparsed.length > 0 && (
+        <div className="rounded-lg border border-gold px-3 py-2 text-sm" role="note">
+          <p className="font-semibold text-gold">We couldn&apos;t turn this into a bet or a rule</p>
+          <ul className="mt-1 space-y-1">
+            {unparsed.map((bit) => (
+              <li key={bit}>&ldquo;{bit}&rdquo;</li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-muted">
+            Left out on purpose, so it isn&apos;t guessed. Add it with the controls below, or ignore it.
+          </p>
+        </div>
+      )}
       {clips.length > 0 && (
         <div className="text-xs text-muted space-y-1">
           {clips.map((c, i) => (
@@ -472,7 +495,7 @@ function Preview({
         <div className="mt-2">
           <BetSection
             title=""
-            hint="Pass / Don't usually live here. Set a dollar amount on each bet."
+            hint="Pass line and Don't Pass. They work on the come-out. Other bets wait until the point is on."
             list={comeout}
             setList={setComeout}
             defaultPhase="comeout"
@@ -487,7 +510,7 @@ function Preview({
         <div className="mt-2">
           <BetSection
             title=""
-            hint="Place, buy 4/5/9/10, lay, field after a point is established."
+            hint="Place, buy, lay, field, come, and hard ways. These go up when the point is on."
             list={point}
             setList={setPoint}
             defaultPhase="point"
@@ -520,8 +543,7 @@ function Preview({
           </button>
         </div>
         <p className="text-xs text-muted mb-2">
-          Pick one or more rolls 2–12. “After this many hits” means after that count of hits on the
-          numbers you selected (example: after 2 hits on 6 and 8).
+          If 6 hits twice → Press Place 6. Pick when, the numbers, what to do, and which bet.
         </p>
         <div className="space-y-2">
           {rules.length === 0 && (
@@ -580,7 +602,8 @@ function BetSection({
         number,
         dollars: tableMin,
         workingComeout:
-          defaultPhase === "comeout" && (kind === "place" || kind === "buy" || kind === "lay"),
+          defaultPhase === "comeout" &&
+          (kind === "place" || kind === "buy" || kind === "lay" || kind === "hard"),
       }),
     ]);
   }
@@ -613,6 +636,13 @@ function BetSection({
         <ChipRow label="Lay">
           {PLACE.map((n) => (
             <Chip key={`l${n}`} onClick={() => add("lay", n)}>
+              {n}
+            </Chip>
+          ))}
+        </ChipRow>
+        <ChipRow label="Hard">
+          {HARD.map((n) => (
+            <Chip key={`h${n}`} onClick={() => add("hard", n)}>
               {n}
             </Chip>
           ))}
@@ -657,7 +687,7 @@ function BetSection({
                   Odds
                 </label>
               )}
-              {(b.kind === "place" || b.kind === "buy" || b.kind === "lay") && (
+              {(b.kind === "place" || b.kind === "buy" || b.kind === "lay" || b.kind === "hard") && (
                 <label className="flex items-center gap-1">
                   <input
                     type="checkbox"
@@ -684,7 +714,7 @@ function BetSection({
 function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="w-10 shrink-0 text-[10px] uppercase tracking-widest text-muted">{label}</span>
+      <span className="w-12 shrink-0 text-[10px] uppercase tracking-widest text-muted">{label}</span>
       <div className="flex flex-wrap gap-1">{children}</div>
     </div>
   );
@@ -700,6 +730,41 @@ function Chip({ children, onClick }: { children: ReactNode; onClick: () => void 
       {children}
     </button>
   );
+}
+
+function targetKey(action: StrategyAction): string {
+  const nums = action.numbers?.length ? action.numbers : action.number != null ? [action.number] : [];
+  if (
+    (action.target === "place" ||
+      action.target === "buy" ||
+      action.target === "lay" ||
+      action.target === "hard" ||
+      action.target === "come") &&
+    nums.length
+  ) {
+    return `${action.target}-${nums.join("-")}`;
+  }
+  return action.target;
+}
+
+function targetChoices(action: StrategyAction): { value: string; label: string }[] {
+  const options: { value: string; label: string }[] = [
+    { value: "this", label: "The bet that just hit" },
+    { value: "all", label: "All bets" },
+    { value: "pass", label: "Pass line" },
+    { value: "dont", label: "Don't Pass" },
+    { value: "field", label: "Field" },
+    { value: "come", label: "Come" },
+    ...PLACE.map((n) => ({ value: `place-${n}`, label: `Place ${n}` })),
+    ...BUY.map((n) => ({ value: `buy-${n}`, label: `Buy ${n}` })),
+    ...PLACE.map((n) => ({ value: `lay-${n}`, label: `Lay ${n}` })),
+    ...HARD.map((n) => ({ value: `hard-${n}`, label: `Hard ${n}` })),
+  ];
+  const current = targetKey(action);
+  if (!options.some((o) => o.value === current)) {
+    options.unshift({ value: current, label: actionTargetLabel(action) });
+  }
+  return options;
 }
 
 function RuleRow({
@@ -770,7 +835,7 @@ function RuleRow({
       )}
       {when.kind === "hitsCount" && (
         <label className="block text-xs">
-          After this many hits (example: 2)
+          How many hits (2 = twice)
           <DollarsInput
             value={when.hits ?? 2}
             min={1}
@@ -793,57 +858,49 @@ function RuleRow({
               {o.label}
             </option>
           ))}
+          {LEGACY_ACTION_OPTIONS.filter((o) => o.id === action.kind).map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
         </select>
       </label>
       {action.kind !== "reset" && (
         <label className="block text-xs">
           Target
           <select
-            value={
-              (action.target === "place" || action.target === "buy" || action.target === "lay") &&
-              action.number
-                ? `${action.target}-${action.number}`
-                : action.target
-            }
+            value={targetKey(action)}
             onChange={(e) => {
               const v = e.target.value;
-              if (v.startsWith("place-") || v.startsWith("buy-") || v.startsWith("lay-")) {
-                const [kind, num] = v.split("-");
+              const numbered = v.match(/^(place|buy|lay|hard|come)-(\d+(?:-\d+)*)$/);
+              if (numbered) {
+                const nums = numbered[2].split("-").map(Number) as Box[];
                 onChange({
                   ...rule,
                   action: {
                     ...action,
-                    target: kind as StrategyAction["target"],
-                    number: Number(num) as Box,
+                    target: numbered[1] as StrategyAction["target"],
+                    number: nums[0],
+                    numbers: nums.length > 1 ? nums : undefined,
                   },
                 });
               } else {
                 onChange({
                   ...rule,
-                  action: { ...action, target: v as StrategyAction["target"], number: undefined },
+                  action: {
+                    ...action,
+                    target: v as StrategyAction["target"],
+                    number: undefined,
+                    numbers: undefined,
+                  },
                 });
               }
             }}
             className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
           >
-            <option value="this">The bet that just hit</option>
-            <option value="all">All bets</option>
-            <option value="pass">Pass</option>
-            <option value="dont">Don&apos;t Pass</option>
-            <option value="field">Field</option>
-            {PLACE.map((n) => (
-              <option key={`p${n}`} value={`place-${n}`}>
-                Place {n}
-              </option>
-            ))}
-            {BUY.map((n) => (
-              <option key={`b${n}`} value={`buy-${n}`}>
-                Buy {n}
-              </option>
-            ))}
-            {PLACE.map((n) => (
-              <option key={`l${n}`} value={`lay-${n}`}>
-                Lay {n}
+            {targetChoices(action).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>

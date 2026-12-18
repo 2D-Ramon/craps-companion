@@ -269,13 +269,19 @@ export function StrategyFelt({
                   Come
                 </span>
               </div>
-              <div className="sf-hard" title="Hardways are not in the live strategy engine">
-                {HARDWAYS.map((n) => (
-                  <div key={n} className={`sf-hard-cell ${hardHit === n ? "is-hit" : ""}`}>
-                    <span>H{n}</span>
-                    <span className="sf-hard-pay">{n === 4 || n === 10 ? "7-1" : "9-1"}</span>
-                  </div>
-                ))}
+              <div className="sf-hard" title="Hard ways">
+                {HARDWAYS.map((n) => {
+                  const amount = bets.hard?.[n] || 0;
+                  return (
+                    <div key={n} className={`sf-hard-cell ${hardHit === n ? "is-hit" : ""}`}>
+                      <span>H{n}</span>
+                      <Money spot={`hard:${n}`} amount={amount} cues={cues} ghosts={ghosts} />
+                      {amount ? null : (
+                        <span className="sf-hard-pay">{n === 4 || n === 10 ? "7-1" : "9-1"}</span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

@@ -1,10 +1,11 @@
-import type { Box, CustomStrategy, OpenBets, Puck, Roll, TableRules } from "./types";
+import type { Box, CustomStrategy, HardWay, OpenBets, Puck, Roll, TableRules } from "./types";
 import { settle, type SettleMark } from "./payouts";
 import { migrateCustom } from "./strategyEngine";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+const HARDWAYS: HardWay[] = [4, 6, 8, 10];
 
-/** Spots the live engine can actually hold. Hardways and don't come are not here. */
+/** Spots the live engine can hold. Don't come is still not one of them. */
 export const LAYOUT_SPOTS: readonly string[] = [
   "pass",
   "passOdds",
@@ -19,6 +20,7 @@ export const LAYOUT_SPOTS: readonly string[] = [
     `comeOn:${n}`,
     `comeOdds:${n}`,
   ]),
+  ...HARDWAYS.map((n) => `hard:${n}`),
 ];
 
 export type ChipCue = "placed" | "pressed" | "down" | "paid" | "lost" | "moved";
@@ -45,6 +47,7 @@ export function spotAmount(bets: OpenBets, spot: string): number {
       if (kind === "lay") return bets.lay?.[n] || 0;
       if (kind === "comeOn") return bets.comeOn?.[n] || 0;
       if (kind === "comeOdds") return bets.comeOddsOn?.[n] || 0;
+      if (kind === "hard") return bets.hard?.[n as HardWay] || 0;
       return 0;
     }
   }
@@ -63,6 +66,7 @@ export function snapshotBets(bets: OpenBets): OpenBets {
     come: bets.come || 0,
     comeOn: { ...(bets.comeOn || {}) },
     comeOddsOn: { ...(bets.comeOddsOn || {}) },
+    hard: { ...(bets.hard || {}) },
   };
 }
 
@@ -87,6 +91,7 @@ export function spotLabel(spot: string): string {
       if (kind === "lay") return `Lay ${raw}`;
       if (kind === "comeOn") return `Come ${raw}`;
       if (kind === "comeOdds") return `Come odds ${raw}`;
+      if (kind === "hard") return `Hard ${raw}`;
       return spot;
     }
   }
@@ -249,6 +254,9 @@ export function layoutSummary(bets: OpenBets, puck: Puck): string {
     const comeOdds = bets.comeOddsOn?.[n] ?? 0;
     if (comeOdds) bits.push(`odds ${n} $${Math.round(comeOdds)}`);
   }
+  for (const n of HARDWAYS) {
+    if (bets.hard?.[n]) bits.push(`Hard ${n} $${Math.round(bets.hard[n])}`);
+  }
   if (bets.field) bits.push(`Field $${Math.round(bets.field)}`);
   const where = puck.on ? `Point ${puck.point}` : "Come-out";
   if (!bits.length) return `${where}. No chips on the layout.`;
@@ -256,22 +264,11 @@ export function layoutSummary(bets: OpenBets, puck: Puck): string {
 }
 
 /**
- * Custom plans can list come and hardway bets. The live engine never puts
- * those on OpenBets (come in Three Point Molly is a built-in, not a plan).
+ * Come and hard ways are placed by the live engine now.
+ * The note stays so older callers can ask; it no longer warns about those bets.
  */
 export function layoutGapNote(custom: CustomStrategy | null): string | null {
   if (!custom) return null;
-  const plan = migrateCustom(custom);
-  const listed = [...plan.comeout, ...plan.point];
-  const targets = plan.rules.map((r) => r.action.target);
-  const hasCome = listed.some((b) => b.kind === "come") || targets.includes("come");
-  const hasHard = listed.some((b) => b.kind === "hard") || targets.includes("hard");
-  if (!hasCome && !hasHard) return null;
-  if (hasCome && hasHard) {
-    return "Come and hardway bets in this plan are not placed by the live engine, so those areas stay empty.";
-  }
-  if (hasCome) {
-    return "Come bets in this plan are not placed by the live engine, so that area stays empty.";
-  }
-  return "Hardway bets in this plan are not placed by the live engine, so that area stays empty.";
+  migrateCustom(custom);
+  return null;
 }

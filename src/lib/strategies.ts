@@ -147,6 +147,7 @@ export function applyBuiltinStrategy(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    hard: { ...(bets.hard ?? {}) },
   };
   const min = table.min;
   if (!next.pass) next.pass = min;
@@ -201,14 +202,18 @@ export function alignBetsToPuck(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    hard: { ...(bets.hard ?? {}) },
   };
   if (!puckOn) {
     next.place = { ...seed.place };
     next.buy = { ...(seed.buy ?? {}) };
     next.lay = { ...(seed.lay ?? {}) };
     next.field = seed.field;
+    next.hard = { ...(seed.hard ?? {}) };
     next.passOdds = 0;
     next.dontOdds = 0;
+    next.come = seed.come ?? 0;
+    next.comeOddsOn = {};
     return next;
   }
   for (const box of BOXES) {
@@ -216,7 +221,14 @@ export function alignBetsToPuck(
     if (!(next.buy[box] ?? 0) && seed.buy?.[box]) next.buy[box] = seed.buy[box];
     if (!(next.lay[box] ?? 0) && seed.lay?.[box]) next.lay[box] = seed.lay[box];
   }
+  for (const n of [4, 6, 8, 10] as const) {
+    if (!(next.hard?.[n] ?? 0) && seed.hard?.[n]) {
+      next.hard = next.hard ?? {};
+      next.hard[n] = seed.hard[n];
+    }
+  }
   if (!next.field && seed.field) next.field = seed.field;
+  if (!next.come && seed.come) next.come = seed.come;
   return next;
 }
 
@@ -271,6 +283,7 @@ export function reseedAfterSevenOut(
   bets.come = seed.come ?? 0;
   bets.comeOn = { ...(seed.comeOn ?? {}) };
   bets.comeOddsOn = { ...(seed.comeOddsOn ?? {}) };
+  bets.hard = { ...(seed.hard ?? {}) };
   return bets;
 }
 

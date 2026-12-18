@@ -3,17 +3,39 @@ import type {
   BetPhase,
   Box,
   CustomStrategy,
+  HardWay,
   StartBet,
+  StrategyAction,
   StrategyRule,
+  StrategyWhen,
 } from "./types";
 import {
   emptyCustom,
+  isHardWay,
   migrateCustom,
   rid,
   startBet,
 } from "./strategyEngine";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+const BUY_BOXES: Box[] = [4, 5, 9, 10];
+const HARDWAYS: HardWay[] = [4, 6, 8, 10];
+
+const WORD_NUM: Record<string, number> = {
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+const NUM_SRC = "\\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve";
 
 export type ParsedStrategy = {
   name: string;
@@ -25,10 +47,25 @@ export type ParsedStrategy = {
   point: StartBet[];
   rules: StrategyRule[];
   instructions: string[];
+  /** Fragments that did not become a bet or a rule. Shown in the preview. */
+  unparsed: string[];
 };
 
-function uniqBox(nums: Box[]): Box[] {
+function uniqBox(nums: number[]): Box[] {
   return BOXES.filter((n) => nums.includes(n));
+}
+
+function toNum(token: string): number | null {
+  const t = token.toLowerCase();
+  if (/^\d+$/.test(t)) {
+    const n = Number(t);
+    return n >= 2 && n <= 12 ? n : null;
+  }
+  return WORD_NUM[t] ?? null;
+}
+
+function isBox(n: number): n is Box {
+  return BOXES.includes(n as Box);
 }
 
 function grabName(text: string): string {
@@ -42,31 +79,317 @@ function has(t: string, re: RegExp): boolean {
   return re.test(t);
 }
 
-function numbersIn(t: string): Box[] {
-  const out: Box[] = [];
-  for (const n of BOXES) {
-    if (new RegExp(`(?:^|\\D)${n}(?:\\D|$)`).test(t)) out.push(n);
+function maskMoney(raw: string): { text: string; amounts: number[] } {
+  const amounts: number[] = [];
+  const words = Object.keys(WORD_NUM).join("|");
+  const text = raw.replace(
+    new RegExp(
+      `\\$\\s*(\\d+)|\\b(\\d+)\\s*(?:dollars?|bucks?)\\b|\\b(${words})\\s*(?:dollars?|bucks?)\\b`,
+      "gi",
+    ),
+    (_all, dollar: string | undefined, digits: string | undefined, word: string | undefined) => {
+      if (dollar != null) amounts.push(Number(dollar));
+      else if (digits != null) amounts.push(Number(digits));
+      else amounts.push(WORD_NUM[String(word).toLowerCase()] ?? 0);
+      return "¤";
+    },
+  );
+  return { text, amounts };
+}
+
+function tagAmounts(clause: string, amounts: number[], cursor: { i: number }): string {
+  return clause.replace(/¤/g, () => {
+    const n = amounts[cursor.i] ?? 0;
+    cursor.i += 1;
+    return `«${n}»`;
+  });
+}
+
+function bindAmounts(tagged: string): { text: string; byNumber: Map<number, number>; loose: number[] } {
+  const byNumber = new Map<number, number>();
+  const num = `(?:${NUM_SRC})`;
+  let text = tagged;
+  text = text.replace(
+    new RegExp(`«(\\d+)»\\s*(?:on|for)\\s*(?:the\\s+|a\\s+)?(${num})\\b`, "gi"),
+    (_all, amt: string, n: string) => {
+      const v = toNum(n);
+      if (v != null) byNumber.set(v, Number(amt));
+      return ` ${n} `;
+    },
+  );
+  text = text.replace(
+    new RegExp(`\\b(${num})\\s*(?:for|at)\\s*«(\\d+)»`, "gi"),
+    (_all, n: string, amt: string) => {
+      const v = toNum(n);
+      if (v != null) byNumber.set(v, Number(amt));
+      return ` ${n} `;
+    },
+  );
+  const loose: number[] = [];
+  text = text.replace(/«(\d+)»/g, (_all, amt: string) => {
+    loose.push(Number(amt));
+    return " ";
+  });
+  return { text: text.replace(/\s+/g, " ").trim(), byNumber, loose };
+}
+
+function stripCounts(t: string): string {
+  return t
+    .replace(/\b(?:after|on)\s+(?:the\s+)?(?:first|second|third|fourth|one|two|three|four|\d+)\s+hits?\b/g, " ")
+    .replace(/\b(?:twice|two times|three times|four times)\b/g, " ")
+    .replace(/\b(?:first|second|third|fourth)\s+hit\b/g, " ");
+}
+
+function numbersIn(t: string): number[] {
+  const found: number[] = [];
+  const re = new RegExp(`\\b(${NUM_SRC})\\b`, "gi");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    const n = toNum(m[1]);
+    if (n != null && !found.includes(n)) found.push(n);
   }
-  const words: Record<string, Box> = {
-    four: 4,
-    five: 5,
-    six: 6,
-    eight: 8,
-    nine: 9,
-    ten: 10,
+  return found.sort((a, b) => a - b);
+}
+
+function boxesIn(t: string): Box[] {
+  return numbersIn(stripCounts(t)).filter(isBox);
+}
+
+function hitCount(t: string): number {
+  if (/\b(twice|two times|second hit)\b/.test(t)) return 2;
+  if (/\b(three times|third hit|three hits)\b/.test(t)) return 3;
+  if (/\b(four times|fourth hit|four hits)\b/.test(t)) return 4;
+  const named: Record<string, number> = { one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4 };
+  const m = t.match(/\b(?:after|on)\s+(?:the\s+)?(first|second|third|fourth|one|two|three|four|\d+)\s+hits?\b/);
+  if (!m) return 0;
+  return named[m[1]] ?? Number(m[1]) ?? 0;
+}
+
+function withoutHardPhrases(t: string): string {
+  const num = `(?:${NUM_SRC})`;
+  return t
+    .replace(new RegExp(`\\bhard(?:\\s*ways?)?\\s+${num}\\b`, "gi"), " ")
+    .replace(new RegExp(`\\b${num}\\s+hard(?:\\s*ways?)?\\b`, "gi"), " ");
+}
+
+function hardMentions(t: string): HardWay[] {
+  const out: HardWay[] = [];
+  const add = (token: string) => {
+    const n = toNum(token);
+    if (n != null && isHardWay(n) && !out.includes(n)) out.push(n);
   };
-  for (const [w, n] of Object.entries(words)) {
-    if (new RegExp(`\\b${w}\\b`).test(t)) out.push(n);
+  const num = `(?:${NUM_SRC})`;
+  const sep = `(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)`;
+  const list = `((?:${num})(?:${sep}${num})*)`;
+  let m: RegExpExecArray | null;
+  const lead = new RegExp(`\\b(${num})\\s+hard(?:\\s*ways?)?\\b`, "gi");
+  while ((m = lead.exec(t))) add(m[1]);
+  const tail = new RegExp(`\\bhard(?:\\s*ways?)?\\s+${list}`, "gi");
+  while ((m = tail.exec(t))) {
+    const parts = m[1].match(new RegExp(num, "gi")) ?? [];
+    for (const part of parts) add(part);
   }
-  return uniqBox(out);
+  if (!out.length && /\bhard\s*ways\b|\bhardways\b/.test(t)) return [...HARDWAYS];
+  return out;
 }
 
 function phaseOf(t: string): BetPhase | null {
   if (has(t, /\b(come\s*out|comeout|before the point|puck off)\b/)) return "comeout";
-  if (has(t, /\b(point is on|after the point|point (is )?set|point established|once a point)\b/)) {
+  if (has(t, /\b(point is on|while (?:the )?point is on|after the point|point (?:is )?set|point established|once a point)\b/)) {
     return "point";
   }
   return null;
+}
+
+function hasPointLanguage(t: string): boolean {
+  return has(t, /\b(place|buy|lay|field|come\s+bets?|hard|insides?|across|outside|iron\s*cross)\b/);
+}
+
+function splitClauses(t: string): string[] {
+  return t
+    .split(/\s*(?:\.\s*|;\s*|\bthen\b)\s*/i)
+    .flatMap((part) => part.split(/\s*,\s*(?=\b(?:if|after|once|when|while)\b)/i))
+    .map((s) => s.replace(/^[, ]+|[, ]+$/g, "").trim())
+    .filter(Boolean);
+}
+
+type ActKind = StrategyAction["kind"] | "unsupported";
+
+function actionKind(t: string): ActKind | null {
+  const real = /\b(power\s*press|press|increase|regress|decrease|take|pull|put\s+|reset)\b/.test(t);
+  if (!real && /\b(same\s+bet|collect|mark(?:\s+\w+){0,2}\s+off|mark(?:\s+\w+){0,2}\s+working)\b/.test(t)) {
+    return "unsupported";
+  }
+  if (/\bpower\s*press\b/.test(t)) return "powerPress";
+  if (/\b(press|increase)\b/.test(t)) return "press";
+  if (/\b(regress|back to min|drop(?:\s+\w+){0,2}\s+down)\b/.test(t)) return "regress";
+  if (/\b(decrease|down one|take (?:it |them )?down one)\b/.test(t)) return "decrease";
+  if (/\b(take\s+(?:it\s+|them\s+|the\s+|that\s+|this\s+)?(?:\w+\s+){0,2}?(?:down|off)|pull\s+(?:it\s+|them\s+|the\s+)?down)\b/.test(t)) {
+    return "takeDown";
+  }
+  if (/\bput\s+(?:it\s+|them\s+|the\s+)?up\b/.test(t)) return "putUp";
+  if (/\breset\b/.test(t)) return "reset";
+  return null;
+}
+
+function hasTrigger(t: string): boolean {
+  return (
+    /\b(if|when|after|once|while)\b/.test(t) ||
+    /\bseven[-\s]?out\b/.test(t) ||
+    /\b(?:on|during) (?:the )?come\s*out\b/.test(t)
+  );
+}
+
+function triggerAt(clause: string): number {
+  const patterns = [
+    /\b(?:if|when|after|once|while)\b/,
+    /\bseven[-\s]?out\b/,
+    /\b(?:on|during) (?:the )?come\s*out\b/,
+  ];
+  let best = -1;
+  for (const re of patterns) {
+    const at = clause.search(re);
+    if (at >= 0 && (best < 0 || at < best)) best = at;
+  }
+  return best;
+}
+
+function splitBetAndRule(clause: string): { bet: string; rule: string | null; unsupported: boolean } {
+  const act = actionKind(clause);
+  if (!act) return { bet: clause, rule: null, unsupported: false };
+  if (act === "unsupported") {
+    const at = clause.search(/\b(same\s+bet|collect|mark)\b/);
+    const cut = at < 0 ? 0 : at;
+    return {
+      bet: clause.slice(0, cut).replace(/[,\s]+$/, "").trim(),
+      rule: clause.slice(cut).trim(),
+      unsupported: true,
+    };
+  }
+  if (!hasTrigger(clause)) {
+    return { bet: clause, rule: clause, unsupported: true };
+  }
+  const trig = triggerAt(clause);
+  const actAt = clause.search(/\b(power\s*press|press|increase|regress|decrease|take|pull|put|reset)\b/);
+  let cut = 0;
+  if (trig >= 0 && (actAt < 0 || trig <= actAt)) cut = trig;
+  else if (actAt > 0) cut = actAt;
+  return {
+    bet: clause.slice(0, cut).replace(/[,\s]+$/, "").trim(),
+    rule: clause.slice(cut).trim(),
+    unsupported: false,
+  };
+}
+
+function splitTriggerAction(rule: string): { trigger: string; action: string } {
+  const actAt = rule.search(/\b(power\s*press|press|increase|regress|decrease|take|pull|put|reset)\b/);
+  if (actAt < 0) return { trigger: rule, action: "" };
+  if (actAt === 0) return { trigger: "", action: rule };
+  return { trigger: rule.slice(0, actAt), action: rule.slice(actAt) };
+}
+
+function uniqNums(nums: number[]): number[] {
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+function buildWhen(rule: string, betNumbers: number[]): StrategyWhen {
+  const hits = hitCount(rule);
+  const { trigger } = splitTriggerAction(rule);
+  const scope = trigger;
+  if (/\bseven[-\s]?out\b/.test(rule)) return { kind: "sevenOut" };
+  if (/\b(point is made|makes the point|made the point)\b/.test(rule)) return { kind: "pointMade" };
+  if (/\b(point is set|point is established|point established|sets the point)\b/.test(rule)) {
+    return { kind: "pointSet" };
+  }
+  if (/\b(?:while|when) (?:the )?point is on\b/.test(rule)) return { kind: "pointOn" };
+  if (/\b(?:on|during) (?:the )?come\s*out\b/.test(rule)) return { kind: "comeout" };
+  if (/\brolls?\b/.test(scope)) {
+    const nums = uniqNums(numbersIn(stripCounts(scope)));
+    return { kind: "roll", number: nums[0], numbers: nums.length ? nums : undefined };
+  }
+  let nums: number[] = boxesIn(scope);
+  if (!nums.length && /\binsides?\b/.test(scope)) nums = [5, 6, 8, 9];
+  if (!nums.length && /\bacross\b/.test(scope)) nums = [...BOXES];
+  if (!nums.length && /\boutside\b/.test(scope)) nums = [4, 5, 9, 10];
+  if (!nums.length && (/\b(both|either|them|all)\b/.test(rule) || hits > 0 || /\b(it|that)\b/.test(rule))) {
+    nums = betNumbers.filter(isBox);
+  }
+  nums = uniqNums(nums);
+  if (hits) {
+    return { kind: "hitsCount", number: nums[0], numbers: nums.length ? nums : undefined, hits };
+  }
+  return { kind: "hit", number: nums[0], numbers: nums.length ? nums : undefined };
+}
+
+function finishTarget(
+  kind: BetKind,
+  boxes: Box[],
+): Pick<StrategyAction, "target" | "number" | "numbers"> {
+  const nums = [...new Set(boxes)];
+  if (kind === "field" || kind === "pass" || kind === "dont") return { target: kind };
+  if (kind === "come") {
+    if (nums.length > 1) return { target: "come", number: nums[0], numbers: nums };
+    if (nums.length === 1) return { target: "come", number: nums[0] };
+    return { target: "come" };
+  }
+  if (kind === "hard") {
+    const h = nums.filter(isHardWay);
+    if (h.length > 1) return { target: "hard", number: h[0], numbers: h };
+    if (h.length === 1) return { target: "hard", number: h[0] };
+    return { target: "this" };
+  }
+  const use = kind === "buy" ? nums.filter((n) => BUY_BOXES.includes(n)) : nums;
+  const picked = use.length ? use : nums;
+  if (picked.length > 1) return { target: kind, number: picked[0], numbers: picked };
+  if (picked.length === 1) return { target: kind, number: picked[0] };
+  return { target: "this" };
+}
+
+function buildTarget(
+  rule: string,
+  betText: string,
+  when: StrategyWhen,
+  made: StartBet[],
+): Pick<StrategyAction, "target" | "number" | "numbers"> {
+  const { action } = splitTriggerAction(rule);
+  const spoken = action.trim() ? action : rule;
+  const actionBoxes = boxesIn(spoken);
+  const whenBoxes = (when.numbers ?? (when.number != null ? [when.number] : [])).filter(isBox);
+  const kindFromBet = (named: Box[]): BetKind => {
+    if (named.length === 1) {
+      const owner = made.find((b) => b.number === named[0]);
+      if (
+        owner &&
+        (owner.kind === "buy" || owner.kind === "lay" || owner.kind === "hard" || owner.kind === "place" || owner.kind === "come")
+      ) {
+        return owner.kind;
+      }
+    }
+    if (/\bbuy\b/.test(betText) || /\bbuy\b/.test(spoken)) return "buy";
+    if (/\blay\b/.test(betText) || /\blay\b/.test(spoken)) return "lay";
+    if (/\bhard\b/.test(betText) || /\bhard\b/.test(spoken)) return "hard";
+    if (/\bcome\s+bets?\b/.test(betText)) return "come";
+    return "place";
+  };
+  if (/\bfield\b/.test(spoken)) return { target: "field" };
+  if (/\b(?:don't|dont)\b/.test(spoken) && /\bpass\b/.test(spoken)) return { target: "dont" };
+  if (/\bpass\b/.test(spoken)) return { target: "pass" };
+  if (/\bhard\b/.test(spoken)) {
+    const named = actionBoxes.length ? actionBoxes : hardMentions(spoken);
+    return finishTarget("hard", named.length ? named : whenBoxes);
+  }
+  if (/\bcome\b/.test(spoken) && !/\bcome\s*out\b/.test(spoken)) return finishTarget("come", actionBoxes);
+  if (/\bbuy\b/.test(spoken)) return finishTarget("buy", actionBoxes.length ? actionBoxes : whenBoxes);
+  if (/\blay\b/.test(spoken)) return finishTarget("lay", actionBoxes.length ? actionBoxes : whenBoxes);
+  if (/\b(both|them)\b/.test(spoken) && whenBoxes.length > 1) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
+  if (/\b(either|it)\b/.test(spoken)) {
+    if (whenBoxes.length === 1) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
+    return { target: "this" };
+  }
+  if (/\bplace\b/.test(spoken)) return finishTarget("place", actionBoxes.length ? actionBoxes : whenBoxes);
+  if (whenBoxes.length) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
+  if (/\b(it|that bet)\b/.test(spoken)) return { target: "this" };
+  return { target: "all" };
 }
 
 function pushBet(
@@ -76,164 +399,366 @@ function pushBet(
   extra: Partial<StartBet> = {},
 ) {
   const key = `${kind}-${extra.number ?? ""}-${phase}`;
-  if (list.some((b) => `${b.kind}-${b.number ?? ""}-${b.phase}` === key)) return;
+  const existing = list.find((b) => `${b.kind}-${b.number ?? ""}-${b.phase}` === key);
+  if (existing) {
+    if (extra.dollars && !existing.dollars) existing.dollars = extra.dollars;
+    return;
+  }
   list.push(startBet(kind, phase, extra));
+}
+
+type MoneyBook = { byKey: Map<string, number>; flat: Map<string, number> };
+
+function bookMoney(tagged: string): MoneyBook {
+  const byKey = new Map<string, number>();
+  const flat = new Map<string, number>();
+  const specs: { re: RegExp; kind: string }[] = [
+    { re: /\b(?:don't|dont)\s+pass\b|\bdark\s+side\b/gi, kind: "dont" },
+    { re: /\bpass\s+line\b|\bpass\b/gi, kind: "pass" },
+    { re: /\bplace\b/gi, kind: "place" },
+    { re: /\bbuy\b/gi, kind: "buy" },
+    { re: /\blay\b/gi, kind: "lay" },
+    { re: /\bhard(?:\s*ways?)?\b/gi, kind: "hard" },
+    { re: /\bcome\s+bets?\b|\bcome\s+with\b/gi, kind: "come" },
+    { re: /\bfield\b/gi, kind: "field" },
+    { re: /\biron\s*cross\b/gi, kind: "iron" },
+    { re: /\binsides?\b/gi, kind: "inside" },
+    { re: /\bacross\b/gi, kind: "across" },
+    { re: /\boutside\b/gi, kind: "outside" },
+    { re: /\b(?:3|three)[-\s]?point\s+molly\b|\bmolly\b/gi, kind: "molly" },
+  ];
+  const hits: { index: number; end: number; kind: string }[] = [];
+  for (const spec of specs) {
+    spec.re.lastIndex = 0;
+    let found: RegExpExecArray | null;
+    while ((found = spec.re.exec(tagged))) {
+      hits.push({ index: found.index, end: found.index + found[0].length, kind: spec.kind });
+    }
+  }
+  hits.sort((a, b) => a.index - b.index || b.end - a.end);
+  const kept: { index: number; end: number; kind: string }[] = [];
+  for (const hit of hits) {
+    if (kept.some((prev) => hit.index < prev.end && hit.end > prev.index)) continue;
+    kept.push(hit);
+  }
+  const raw: string[] = [];
+  for (let i = 0; i < kept.length; i++) {
+    const from = i === 0 ? 0 : kept[i].index;
+    const to = i + 1 < kept.length ? kept[i + 1].index : tagged.length;
+    raw.push(tagged.slice(from, to));
+  }
+  for (let i = 0; i < raw.length - 1; i++) {
+    const moved = raw[i].match(/^(.*?)(«\d+»\s*)$/);
+    if (!moved) continue;
+    if (/\b(?:for|at|on|the|a)\s*$/i.test(moved[1])) continue;
+    raw[i] = moved[1];
+    raw[i + 1] = `${moved[2]}${raw[i + 1]}`;
+  }
+  if (!kept.length) {
+    applySegmentMoney("place", tagged, byKey, flat);
+    return { byKey, flat };
+  }
+  kept.forEach((hit, i) => applySegmentMoney(hit.kind, raw[i] ?? "", byKey, flat));
+  for (let i = 0; i < kept.length - 1; i++) {
+    const prevAmounts = [...(raw[i].match(/«(\d+)»/g) ?? [])];
+    const nextHasAmount = /«\d+»/.test(raw[i + 1] ?? "");
+    if (nextHasAmount || prevAmounts.length !== 1) continue;
+    if (!/\band\s*$/i.test(raw[i].trim())) continue;
+    const shared = Number(prevAmounts[0].replace(/[«»]/g, ""));
+    applySegmentMoney(kept[i + 1].kind, `«${shared}» ${raw[i + 1]}`, byKey, flat);
+  }
+  return { byKey, flat };
+}
+
+function applySegmentMoney(kind: string, text: string, byKey: Map<string, number>, flat: Map<string, number>) {
+  const tokens = [...text.matchAll(/«(\d+)»/g)].map((m) => Number(m[1]));
+  const only = tokens.length === 1 ? tokens[0] : undefined;
+  if (only != null && kind === "iron") {
+    for (const n of [5, 6, 8]) byKey.set(`place:${n}`, only);
+    flat.set("field", only);
+    return;
+  }
+  if (only != null && kind === "inside") {
+    for (const n of [5, 6, 8, 9]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "across") {
+    for (const n of [4, 5, 6, 8, 9, 10]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "outside") {
+    for (const n of [4, 5, 9, 10]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "molly") {
+    flat.set("pass", only);
+    flat.set("come", only);
+    return;
+  }
+  const num = `(?:${NUM_SRC})`;
+  const sep = `(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)`;
+  const list = `((?:${num})(?:${sep}${num})*)`;
+  const assign = (amt: number, tokens: string) => {
+    for (const n of numbersIn(tokens)) {
+      if (kind === "hard" && !isHardWay(n)) continue;
+      if ((kind === "place" || kind === "buy" || kind === "lay") && !isBox(n)) continue;
+      byKey.set(`${kind}:${n}`, amt);
+    }
+  };
+  let rest = text.replace(new RegExp(`«(\\d+)»\\s*(?:on|for)\\s*(?:the\\s+|a\\s+)?${list}`, "gi"), (_all, amt: string, tokens: string) => {
+    assign(Number(amt), tokens);
+    return " ";
+  });
+  rest = rest.replace(new RegExp(`${list}\\s*(?:for|at)\\s*«(\\d+)»`, "gi"), (_all, tokens: string, amt: string) => {
+    assign(Number(amt), tokens);
+    return " ";
+  });
+  const loose: number[] = [];
+  rest.replace(/«(\d+)»/g, (_all, amt: string) => {
+    loose.push(Number(amt));
+    return "";
+  });
+  const odds = text.match(/«(\d+)»\s*odds|\bodds\s*«(\d+)»/i);
+  const oddsValue = odds ? Number(odds[1] || odds[2]) : undefined;
+  const free = loose.filter((n) => n !== oddsValue);
+  const bare = text.replace(/«\d+»/g, " ");
+  const mentioned = numbersIn(bare).filter((n) => {
+    if (kind === "hard") return isHardWay(n);
+    if (kind === "place" || kind === "buy" || kind === "lay") return isBox(n);
+    return false;
+  });
+  const hardways = kind === "hard" && mentioned.length === 0 && /\bhard\s*ways?\b|\bhardways?\b/.test(bare);
+  const missing = mentioned.filter((n) => !byKey.has(`${kind}:${n}`));
+  if (hardways && free.length === 1) {
+    for (const n of [4, 6, 8, 10]) byKey.set(`hard:${n}`, free[0]);
+    flat.set("hard", free[0]);
+  } else if (free.length === 1 && missing.length) {
+    for (const n of missing) byKey.set(`${kind}:${n}`, free[0]);
+  } else if (!mentioned.length && free.length >= 1) {
+    flat.set(kind, free[0]);
+  }
+}
+
+function booked(book: MoneyBook, kind: string, n?: number): number | undefined {
+  if (n != null && book.byKey.has(`${kind}:${n}`)) return book.byKey.get(`${kind}:${n}`);
+  if (book.flat.has(kind)) return book.flat.get(kind);
+  return undefined;
+}
+
+function meaningful(s: string): boolean {
+  const stop = new Set([
+    "a", "an", "the", "and", "or", "on", "to", "for", "of", "my", "me", "i",
+    "please", "just", "then", "with", "it", "that", "this", "when", "if", "after", "once",
+  ]);
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9$]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .some((w) => !stop.has(w));
+}
+
+function betNumbersFrom(text: string): Box[] {
+  let place: number[] = [];
+  if (has(text, /\biron\s*cross\b/)) place = [5, 6, 8];
+  if (has(text, /\binsides?\b/)) place = [...place, 5, 6, 8, 9];
+  if (has(text, /\b(across|all across|place across)\b/)) place = [...place, ...BOXES];
+  if (has(text, /\boutside\b/)) place = [...place, 4, 5, 9, 10];
+  const plain = withoutHardPhrases(text);
+  if (has(plain, /\bplace\b/)) place = [...place, ...boxesIn(plain)];
+  if (has(plain, /\b(?:6|six)\s*(?:and|&|\/)\s*(?:8|eight)\b/) && !has(text, /\bhard\b/)) {
+    place = [...place, 6, 8];
+  }
+  return uniqBox(place);
 }
 
 /** One spoken/typed clip → bets and if/when rules. */
 export function parseStrategyText(raw: string): ParsedStrategy {
-  const t = raw
+  const cleaned = raw
     .toLowerCase()
     .replace(/[’]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
 
+  const { text, amounts } = maskMoney(cleaned);
   const comeout: StartBet[] = [];
   const point: StartBet[] = [];
   const rules: StrategyRule[] = [];
+  const unparsed: string[] = [];
   let pass = false;
   let dont = false;
   let field = false;
   let place: Box[] = [];
+  let sawMolly = false;
+  let carried: BetPhase | null = null;
+  const cursor = { i: 0 };
 
-  const phase = phaseOf(t) ?? "point";
-  const workingComeout = has(t, /\bworking\b/) && has(t, /\bcome\s*out\b/);
+  for (const clause of splitClauses(text)) {
+    const tagged = tagAmounts(clause, amounts, cursor);
+    const display = tagged.replace(/«(\d+)»/g, (_a, n: string) => `$${n}`);
+    const money = bookMoney(tagged);
+    const bound = bindAmounts(tagged);
+    const body = bound.text;
+    const explicit = phaseOf(body);
+    const phase: BetPhase =
+      explicit ?? (carried === "comeout" && hasPointLanguage(body) ? "point" : carried ?? "point");
+    if (explicit) carried = explicit;
+    else if (hasPointLanguage(body)) carried = phase;
 
-  if (has(t, /\biron\s*cross\b/)) {
-    place = [5, 6, 8];
-    field = true;
-    for (const n of place) pushBet(point, "place", "point", { number: n });
-    pushBet(point, "field", "point");
-  }
-  if (has(t, /\b(inside|insides)\b/)) place = uniqBox([...place, 5, 6, 8, 9]);
-  if (has(t, /\b(across|all across|place across)\b/)) {
-    place = uniqBox([...place, 4, 5, 6, 8, 9, 10]);
-  }
-  if (has(t, /\boutside\b/)) place = uniqBox([...place, 4, 5, 9, 10]);
+    const split = splitBetAndRule(body);
+    const betText = split.rule ? split.bet : body;
+    const workingComeout = has(body, /\bworking\b/) && has(body, /\bcome\s*out\b/);
+    const wantOdds = has(body, /\bodds\b/) && !has(body, /\bno odds\b|\bflat only\b/);
+    let madeBet = false;
+    let madeRule = false;
 
-  const mentioned = numbersIn(t);
-  if (mentioned.length && has(t, /\b(place|put|inside|across|outside|on the|numbers?)\b/) && !has(t, /\bbuy\b|\blay\b/)) {
-    place = uniqBox([...place, ...mentioned]);
-  } else if (
-    mentioned.length &&
-    !has(t, /\b(pass|don't|dont|field|hop|if|when|after)\b/) &&
-    mentioned.some((n) => n === 6 || n === 8)
-  ) {
-    place = uniqBox([...place, ...mentioned]);
-  }
-  if (has(t, /\b(6\s*(and|&|\/)\s*8|six\s+and\s+eight)\b/)) {
-    place = uniqBox([...place, 6, 8]);
-  }
-  if (has(t, /\bfield\b/)) field = true;
+    if (has(betText, /\b(?:3|three)[-\s]?point\s+molly\b|\bmolly\b/)) {
+      sawMolly = true;
+      pass = true;
+      const dollars = booked(money, "pass");
+      pushBet(comeout, "pass", "comeout", { odds: true, dollars });
+      pushBet(point, "come", "point", { odds: true, dollars: booked(money, "come") ?? dollars });
+      madeBet = true;
+    }
 
-  const dark = has(t, /\b(don't\s+pass|dont\s+pass|dark\s+side)\b/);
-  const right = has(t, /\b(pass\s+line|pass\s+and\s+odds|pass\s+with\s+odds|3[-\s]?point\s+molly|molly)\b/);
-  if (dark) dont = true;
-  else if (right || (has(t, /\bpass\b/) && !has(t, /\bdon't\b|\bdont\b/))) pass = true;
+    const hard = hardMentions(betText);
+    const places = betNumbersFrom(betText);
+    const buySource = boxesIn(withoutHardPhrases(betText)).filter((n) => BUY_BOXES.includes(n));
+    const buyNums: Box[] = has(betText, /\bbuy\b/)
+      ? buySource.length
+        ? buySource
+        : places.filter((n) => BUY_BOXES.includes(n)).length
+          ? places.filter((n) => BUY_BOXES.includes(n))
+          : [4, 10]
+      : [];
+    const laySource = boxesIn(withoutHardPhrases(betText));
+    const layNums: Box[] = has(betText, /\blay\b/) ? (laySource.length ? laySource : [...BOXES]) : [];
+    const clauseField = has(betText, /\bfield\b/) || has(betText, /\biron\s*cross\b/);
+    const dark = has(betText, /\b(don't\s+pass|dont\s+pass|dark\s+side)\b/);
+    const right =
+      has(betText, /\b(pass\s+line|pass\s+and\s+odds|pass\s+with\s+odds)\b/) ||
+      (has(betText, /\bpass\b/) && !has(betText, /\bdon't\b|\bdont\b/) && !has(betText, /\bpress\b/));
+    const come = has(betText, /\bcome\s+bets?\b/) || has(betText, /\bcome\s+with\s+odds\b/);
 
-  const dest = phase === "comeout" ? comeout : point;
-  if (pass) pushBet(comeout, "pass", "comeout", { odds: true });
-  if (dont) pushBet(comeout, "dont", "comeout", { odds: true });
-  if (field) pushBet(dest, "field", phase);
-  for (const n of place) {
-    pushBet(dest, "place", phase, { number: n, workingComeout });
-  }
-  if (has(t, /\bbuy\b/)) {
-    const nums = mentioned.length ? mentioned : uniqBox([4, 10]);
-    for (const n of nums.filter((x) => x === 4 || x === 5 || x === 9 || x === 10)) {
-      pushBet(dest, "buy", phase, { number: n, workingComeout });
+    const dest = phase === "comeout" ? comeout : point;
+    if (clauseField) {
+      field = true;
+      pushBet(dest, "field", phase, { dollars: booked(money, "field") });
+      madeBet = true;
+    }
+    if (dark) {
+      dont = true;
+      pushBet(comeout, "dont", "comeout", {
+        odds: true,
+        dollars: booked(money, "dont"),
+      });
+      madeBet = true;
+    } else if (right) {
+      pass = true;
+      pushBet(comeout, "pass", "comeout", {
+        odds: true,
+        dollars: booked(money, "pass"),
+      });
+      madeBet = true;
+    }
+    if (!has(betText, /\bbuy\b/) && !has(betText, /\blay\b/)) {
+      for (const n of places) {
+        place = uniqBox([...place, n]);
+        pushBet(dest, "place", phase, {
+          number: n,
+          workingComeout,
+          dollars: booked(money, "place", n),
+        });
+        madeBet = true;
+      }
+    }
+    for (const n of buyNums) {
+      pushBet(dest, "buy", phase, {
+        number: n,
+        workingComeout,
+        dollars: booked(money, "buy", n),
+      });
+      madeBet = true;
+    }
+    for (const n of layNums) {
+      pushBet(dest, "lay", phase, {
+        number: n,
+        workingComeout,
+        dollars: booked(money, "lay", n),
+      });
+      madeBet = true;
+    }
+    for (const n of hard) {
+      pushBet(dest, "hard", phase, {
+        number: n,
+        workingComeout,
+        odds: false,
+        dollars: booked(money, "hard", n),
+      });
+      madeBet = true;
+    }
+    if (come && !sawMolly) {
+      pushBet(point, "come", "point", {
+        odds: wantOdds || !has(betText, /\bno odds\b/),
+        dollars: booked(money, "come"),
+      });
+      madeBet = true;
+    }
+
+    if (split.unsupported && split.rule) {
+      unparsed.push(displayOf(split.rule, display));
+    } else if (split.rule) {
+      const act = actionKind(split.rule);
+      if (act && act !== "unsupported") {
+        const existing = [...comeout, ...point]
+          .map((b) => b.number)
+          .filter((n): n is Box => n != null && isBox(n));
+        const betNums = uniqNums([
+          ...places,
+          ...buyNums,
+          ...layNums,
+          ...hard,
+          ...boxesIn(betText),
+          ...existing,
+        ]);
+        const when = buildWhen(split.rule, betNums);
+        const target = buildTarget(split.rule, betText, when, [...comeout, ...point]);
+        if (
+          (target.target === "place" || target.target === "buy" || target.target === "lay" || target.target === "hard") &&
+          target.number == null &&
+          !(target.numbers && target.numbers.length)
+        ) {
+          target.target = "this";
+        }
+        rules.push({
+          id: rid(),
+          when,
+          action: { kind: act, ...target },
+          note: raw.trim(),
+        });
+        madeRule = true;
+        ensureTargetBet(target, when, comeout, point, phase);
+        if (/\$\d+/.test(ruleSlice(display, split.rule))) {
+          unparsed.push(ruleSlice(display, split.rule));
+        }
+      }
+    }
+
+    if (!madeBet && !madeRule && meaningful(display) && !split.unsupported) {
+      unparsed.push(display);
     }
   }
-  if (has(t, /\blay\b/)) {
-    const nums = mentioned.length ? mentioned : BOXES;
-    for (const n of nums) pushBet(dest, "lay", phase, { number: n, workingComeout });
-  }
-  if (has(t, /\bcome\s+bet\b/) || has(t, /\bcome\s+bets\b/)) {
-    pushBet(point, "come", "point", { odds: true });
-  }
 
-  const hitN = mentioned[0];
-  const wordHits: Record<string, number> = { one: 1, two: 2, three: 3, four: 4 };
-  let hitCount = 0;
-  if (has(t, /\btwice\b/) || has(t, /\btwo times\b/)) hitCount = 2;
-  else if (has(t, /\bthree times\b/)) hitCount = 3;
-  else {
-    const hitsMatch = t.match(/\bafter\s+(\d+|two|three|four|one)\s+hits?\b/);
-    if (hitsMatch) hitCount = wordHits[hitsMatch[1]] ?? Number(hitsMatch[1]) ?? 0;
-  }
-
-  const isIf = has(t, /\b(if|when|after|once)\b/);
-  if (isIf && has(t, /\b(press|power\s*press|increase)\b/)) {
-    rules.push({
-      id: rid(),
-      when: hitCount
-        ? { kind: "hitsCount", number: hitN, hits: hitCount }
-        : { kind: "hit", number: hitN },
-      action: {
-        kind: has(t, /\bpower\b/) ? "powerPress" : "press",
-        target: "place",
-        number: hitN,
-      },
-      note: raw.trim(),
-    });
-  }
-  if (isIf && has(t, /\b(regress|drop (it |them )?down|back to min)\b/)) {
-    rules.push({
-      id: rid(),
-      when: hitCount
-        ? { kind: "hitsCount", number: hitN, hits: hitCount }
-        : { kind: "hit", number: hitN },
-      action: { kind: "regress", target: "place", number: hitN },
-      note: raw.trim(),
-    });
-  }
-  if (isIf && has(t, /\b(decrease|take (it |them )?down one|press down)\b/)) {
-    rules.push({
-      id: rid(),
-      when: { kind: "hit", number: hitN },
-      action: { kind: "decrease", target: "place", number: hitN },
-      note: raw.trim(),
-    });
-  }
-  if (has(t, /\b(take\s*(it |them |the )?(down|off)|pull\s*down)\b/)) {
-    rules.push({
-      id: rid(),
-      when: hitCount
-        ? { kind: "hitsCount", number: hitN, hits: hitCount }
-        : has(t, /\bseven\b/)
-          ? { kind: "sevenOut" }
-          : { kind: "hit", number: hitN },
-      action: {
-        kind: "takeDown",
-        target: has(t, /\bfield\b/) ? "field" : hitN ? "place" : "all",
-        number: hitN,
-      },
-      note: raw.trim(),
-    });
-  }
-  if (has(t, /\bseven[-\s]?out\b/) && has(t, /\breset\b/)) {
-    rules.push({
-      id: rid(),
-      when: { kind: "sevenOut" },
-      action: { kind: "reset", target: "all" },
-      note: raw.trim(),
-    });
-  }
-  if (has(t, /\bsame\s+bet\b/) || has(t, /\bcollect\b/)) {
-    rules.push({
-      id: rid(),
-      when: { kind: "hit", number: hitN },
-      action: { kind: "sameBet", target: "place", number: hitN },
-      note: raw.trim(),
-    });
-  }
-
-  let name = grabName(t);
+  let name = grabName(cleaned);
   if (!name) {
-    if (has(t, /\biron\s*cross\b/)) name = "Iron Cross";
+    if (sawMolly) name = "Three Point Molly";
+    else if (has(cleaned, /\biron\s*cross\b/)) name = "Iron Cross";
     else if (dont) name = "Don't Pass";
     else if (place.length === 2 && place.includes(6) && place.includes(8)) name = "Place 6 & 8";
-    else name = "";
+    else if (point.concat(comeout).filter((b) => b.kind === "hard").length === 1) {
+      const h = point.concat(comeout).find((b) => b.kind === "hard");
+      name = h?.number ? `Hard ${h.number}` : "";
+    } else name = "";
   }
 
   return {
@@ -246,7 +771,49 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     point,
     rules,
     instructions: raw.trim() ? [raw.trim()] : [],
+    unparsed,
   };
+}
+
+function displayOf(ruleBody: string, display: string): string {
+  const idx = display.toLowerCase().lastIndexOf(ruleBody.slice(0, 12));
+  if (idx >= 0) return display.slice(idx).trim();
+  return ruleBody;
+}
+
+function ruleSlice(display: string, ruleBody: string): string {
+  const head = ruleBody.slice(0, 8);
+  const idx = display.toLowerCase().indexOf(head);
+  return idx >= 0 ? display.slice(idx).trim() : display;
+}
+
+function ensureTargetBet(
+  target: Pick<StrategyAction, "target" | "number" | "numbers">,
+  when: StrategyWhen,
+  comeout: StartBet[],
+  point: StartBet[],
+  phase: BetPhase,
+) {
+  const boxes = (target.numbers?.length ? target.numbers : target.number != null ? [target.number] : []) as Box[];
+  if (target.target === "pass") pushBet(comeout, "pass", "comeout", { odds: true });
+  if (target.target === "dont") pushBet(comeout, "dont", "comeout", { odds: true });
+  if (target.target === "field") pushBet(phase === "comeout" ? comeout : point, "field", phase === "comeout" ? "comeout" : "point");
+  if (target.target === "come" && !boxes.length) pushBet(point, "come", "point", { odds: true });
+  if (target.target === "place") {
+    for (const n of boxes) pushBet(point, "place", "point", { number: n });
+  }
+  if (target.target === "buy") {
+    for (const n of boxes.filter((x) => BUY_BOXES.includes(x))) pushBet(point, "buy", "point", { number: n });
+  }
+  if (target.target === "lay") {
+    for (const n of boxes) pushBet(point, "lay", "point", { number: n });
+  }
+  if (target.target === "hard") {
+    for (const n of boxes.filter(isHardWay)) pushBet(point, "hard", "point", { number: n, odds: false });
+  }
+  if (when.kind === "roll" && target.target === "field") {
+    pushBet(point, "field", "point");
+  }
 }
 
 export function normalizeParsed(p: ParsedStrategy): ParsedStrategy {
@@ -267,6 +834,7 @@ export function normalizeParsed(p: ParsedStrategy): ParsedStrategy {
     point: p.point ?? [],
     rules: p.rules ?? [],
     instructions: p.instructions ?? [],
+    unparsed: p.unparsed ?? [],
   };
 }
 
@@ -279,6 +847,10 @@ export function mergeParsed(into: ParsedStrategy, add: ParsedStrategy): ParsedSt
   for (const b of add.point) {
     if (!point.some((x) => x.kind === b.kind && x.number === b.number)) point.push(b);
   }
+  const unparsed = [...(into.unparsed ?? [])];
+  for (const u of add.unparsed ?? []) {
+    if (u && !unparsed.includes(u)) unparsed.push(u);
+  }
   return {
     name: add.name || into.name,
     pass: into.pass || add.pass,
@@ -289,6 +861,7 @@ export function mergeParsed(into: ParsedStrategy, add: ParsedStrategy): ParsedSt
     point,
     rules: [...into.rules, ...add.rules],
     instructions: [...into.instructions, ...add.instructions.filter(Boolean)],
+    unparsed,
   };
 }
 
@@ -319,6 +892,7 @@ export function draftFromCustom(c: CustomStrategy): ParsedStrategy {
     point: m.point,
     rules: m.rules,
     instructions: m.instructions,
+    unparsed: [],
   };
 }
 
@@ -333,6 +907,7 @@ export function parseInstructions(clips: string[]): ParsedStrategy {
     point: [],
     rules: [],
     instructions: [],
+    unparsed: [],
   };
   for (const clip of clips) {
     if (!clip.trim()) continue;
@@ -354,5 +929,6 @@ export function emptyParsed(): ParsedStrategy {
     point: e.point,
     rules: e.rules,
     instructions: [],
+    unparsed: [],
   };
 }

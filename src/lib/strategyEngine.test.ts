@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { replayTable } from "./lastRoll";
+import { parseStrategyText } from "./parseStrategy";
+import { hardPays, hardRollResult, settle } from "./payouts";
+import { betsAfterRoll, seedBets } from "./strategies";
+import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
+
+const table: TableRules = {
+  min: 10,
+  fieldTwo: 2,
+  fieldTwelve: 3,
+  odds: "3-4-5x",
+  vigUpFront: false,
+};
+
+function roll(total: Total, a: Die | null = null, b: Die | null = null): Roll {
+  return { a, b, total, at: 1, shooter: 1 };
+}
+
+function pair(a: Die, b: Die): Roll {
+  return roll((a + b) as Total, a, b);
+}
+
+function bet(partial: Omit<StartBet, "id" | "workingComeout" | "odds" | "units"> & Partial<StartBet>): StartBet {
+  return {
+    id: partial.kind + String(partial.number ?? ""),
+    workingComeout: false,
+    odds: partial.kind === "pass" || partial.kind === "dont" || partial.kind === "come",
+    units: 1,
+    ...partial,
+  };
+}
+
+function plan(partial: Partial<CustomStrategy> & Pick<CustomStrategy, "id" | "name">): CustomStrategy {
+  return {
+    createdAt: 1,
+    instructions: [],
+    comeout: [],
+    point: [],
+    rules: [],
+    ...partial,
+  };
+}
+
+function play(custom: CustomStrategy, rolls: Roll[], startOn = false) {
+  return replayTable({
+    strategyId: custom.id,
+    table,
+    rolls,
+    customs: [custom],
+    startPuck: startOn ? { on: true, point: 6 } : { on: false },
+  });
+}
+
+test("a come bet waits for the point, travels, pays, and loses on seven-out", () => {
+  const custom = plan({
+    id: "custom-come",
+    name: "Come with odds",
+    instructions: ["come bet with odds"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: true })],
+  });
+
+  const comeout = seedBets(custom.id, table, custom, false);
+  assert.equal(comeout.pass, 10);
+  assert.equal(comeout.come, 0);
+
+  const point = play(custom, [roll(6)]);
+  assert.equal(point.puck.on && point.puck.point, 6);
+  assert.equal(point.bets.passOdds, 50);
+  assert.equal(point.bets.come, 10);
+  assert.equal(point.bets.comeOn[6] ?? 0, 0);
+
+  const traveled = play(custom, [roll(6), roll(8)]);
+  assert.equal(traveled.bets.comeOn[8], 10);
+  assert.equal(traveled.bets.comeOddsOn[8], 50);
+  assert.equal(traveled.bets.come, 10);
+
+  const craps = play(custom, [roll(6), roll(8), roll(2)]);
+  assert.equal(craps.lastNet, -10);
+  assert.equal(craps.bets.comeOn[8], 10);
+  assert.equal(craps.bets.come, 10);
+
+  const yo = play(custom, [roll(6), roll(8), roll(11)]);
+  assert.equal(yo.lastNet, 10);
+  assert.equal(yo.bets.come, 10);
+
+  const paid = play(custom, [roll(6), roll(8), roll(8)]);
+  assert.equal(paid.lastNet, 10 + 60);
+  assert.equal(paid.bets.comeOn[8], 10);
+  assert.equal(paid.bets.comeOddsOn[8], 50);
+  assert.equal(paid.bets.come, 10);
+
+  const seven = play(custom, [roll(6), roll(8), roll(7)]);
+  assert.equal(seven.puck.on, false);
+  assert.equal(seven.bets.come ?? 0, 0);
+  assert.equal(seven.bets.comeOn[8] ?? 0, 0);
+  assert.equal(seven.bets.pass, 10);
+  assert.ok((seven.lastNet ?? 0) < 0);
+
+  const undone = play(custom, [roll(6), roll(8)]);
+  assert.equal(undone.bets.comeOn[8], 10);
+  assert.equal(undone.bets.come, 10);
+  assert.equal(undone.pnl, point.pnl + 0);
+});
+
+test("three point molly stops at two come points", () => {
+  const custom = plan({
+    id: "custom-molly",
+    name: "Three Point Molly",
+    instructions: ["Three point molly"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true })],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: true })],
+  });
+  const two = play(custom, [roll(6), roll(8), roll(9)]);
+  assert.equal(two.bets.comeOn[8], 10);
+  assert.equal(two.bets.comeOn[9], 10);
+  assert.equal(two.bets.come, 0);
+  assert.equal(two.bets.comeOddsOn[8], 50);
+  assert.equal(two.bets.comeOddsOn[9], 40);
+});
+
+test("hard ways pay the hard roll, lose the easy roll, and ignore a bare total", () => {
+  const custom = plan({
+    id: "custom-hard",
+    name: "Hard 8",
+    instructions: ["hard 8 for $5"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "hard", phase: "point", number: 8, dollars: 5, odds: false })],
+  });
+
+  assert.equal(seedBets(custom.id, table, custom, false).hard?.[8] ?? 0, 0);
+  assert.equal(seedBets(custom.id, table, custom, true).hard?.[8], 5);
+  assert.equal(hardPays(8, 5), 45);
+  assert.equal(hardPays(4, 5), 35);
+  assert.equal(hardRollResult(roll(8), 8), "stay");
+  assert.equal(hardRollResult(pair(4, 4), 8), "win");
+  assert.equal(hardRollResult(pair(2, 6), 8), "lose");
+  assert.equal(hardRollResult(pair(3, 4), 8), "lose");
+
+  const up = play(custom, [roll(6)]);
+  assert.equal(up.bets.hard?.[8], 5);
+
+  const won = play(custom, [roll(6), pair(4, 4)]);
+  assert.equal(won.lastNet, 45);
+  assert.equal(won.bets.hard?.[8], 5);
+
+  const easy = play(custom, [roll(6), pair(2, 6)]);
+  assert.equal(easy.lastNet, -5);
+  assert.equal(easy.bets.hard?.[8], 5);
+
+  const bare = play(custom, [roll(6), roll(8)]);
+  assert.equal(bare.bets.hard?.[8], 5);
+  assert.equal(bare.lastNet, 0);
+
+  const seven = play(custom, [roll(6), roll(7)]);
+  assert.equal(seven.bets.hard?.[8] ?? 0, 0);
+  assert.equal(seven.puck.on, false);
+
+  const undone = play(custom, [roll(6)]);
+  assert.equal(undone.bets.hard?.[8], 5);
+  assert.equal(undone.pnl, up.pnl);
+});
+
+test("come-out leaves come, hard, and place bets off", () => {
+  const custom = plan({
+    id: "custom-off",
+    name: "Off on come-out",
+    comeout: [bet({ kind: "pass", phase: "comeout" })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6 }),
+      bet({ kind: "come", phase: "point", dollars: 10 }),
+      bet({ kind: "hard", phase: "point", number: 4, dollars: 5, odds: false }),
+    ],
+  });
+  const open = play(custom, [roll(7)]);
+  assert.equal(open.puck.on, false);
+  assert.equal(open.bets.pass, 10);
+  assert.equal(open.bets.place[6] ?? 0, 0);
+  assert.equal(open.bets.come ?? 0, 0);
+  assert.equal(open.bets.hard?.[4] ?? 0, 0);
+  assert.equal(open.lastNet, 10);
+});
+
+test("a come-out roll that sets the point does not press bets that were off", () => {
+  const parsed = parseStrategyText(
+    "On come out, pass line $10. When the point is on, place $12 on the 6 and $12 on the 8. If 6 or 8 hits, press both.",
+  );
+  const custom = plan({
+    id: "custom-comeout-press",
+    name: parsed.name || "Press",
+    instructions: parsed.instructions,
+    comeout: parsed.comeout,
+    point: parsed.point,
+    rules: parsed.rules,
+  });
+  const set = play(custom, [pair(2, 4)]);
+  assert.equal(set.puck.on && set.puck.point, 6);
+  assert.equal(set.bets.place[6], 12);
+  assert.equal(set.bets.place[8], 12);
+  const next = play(custom, [pair(2, 4), pair(3, 5)]);
+  assert.equal(next.lastNet, 14);
+  assert.equal(next.bets.place[6], 24);
+  assert.equal(next.bets.place[8], 24);
+});
+
+test("a field that is up on the come-out presses when a number hits, and place bets stay off", () => {
+  const custom = plan({
+    id: "custom-field-comeout",
+    name: "Field come-out press",
+    comeout: [bet({ kind: "field", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-field",
+        when: { kind: "hit" },
+        action: { kind: "press", target: "field" },
+        note: "",
+      },
+    ],
+  });
+  const eleven = play(custom, [pair(5, 6)]);
+  assert.equal(eleven.puck.on, false);
+  assert.equal(eleven.bets.field, 10);
+  assert.equal(eleven.bets.place[6] ?? 0, 0);
+  const point = play(custom, [pair(5, 6), pair(1, 3)]);
+  assert.equal(point.puck.on && point.puck.point, 4);
+  assert.equal(point.bets.field, 20);
+  assert.equal(point.bets.place[6], 12);
+  assert.equal(point.bets.place[8], 12);
+  const later = play(custom, [pair(5, 6), pair(1, 3), pair(4, 5)]);
+  assert.equal(later.bets.field, 30);
+  assert.equal(later.bets.place[6], 12);
+  assert.equal(later.bets.place[8], 12);
+});
+
+test("an easy 6 loses a hard 6 and does not press it", () => {
+  const custom = plan({
+    id: "custom-hard-press",
+    name: "Hard 6 press",
+    instructions: ["hard 6"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "hard", phase: "point", number: 6, dollars: 5, odds: false })],
+    rules: [
+      {
+        id: "press-hard",
+        when: { kind: "hit", number: 6, numbers: [6] },
+        action: { kind: "press", target: "hard", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  const hard = play(custom, [pair(2, 3), pair(3, 3)]);
+  assert.equal(hard.puck.on && hard.puck.point, 5);
+  assert.equal(hard.lastNet, 45);
+  assert.equal(hard.bets.hard?.[6], 10);
+  const easy = play(custom, [pair(2, 3), pair(3, 3), pair(2, 4)]);
+  assert.equal(easy.lastNet, -10);
+  assert.equal(easy.bets.hard?.[6], 5);
+  const bare = play(custom, [pair(2, 3), roll(6)]);
+  assert.equal(bare.bets.hard?.[6], 5);
+  assert.equal(bare.lastNet, 0);
+});
+
+test("rule actions change the bet type they name", () => {
+  function rule(partial: StrategyRule): StrategyRule {
+    return partial;
+  }
+  const custom = plan({
+    id: "custom-rules",
+    name: "Actions",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "field", phase: "point", dollars: 10 }),
+      bet({ kind: "buy", phase: "point", number: 4, units: 2 }),
+      bet({ kind: "place", phase: "point", number: 6, units: 2 }),
+      bet({ kind: "hard", phase: "point", number: 6, dollars: 5, odds: false }),
+      bet({ kind: "come", phase: "point", dollars: 10, odds: false }),
+    ],
+    rules: [
+      rule({
+        id: "field",
+        when: { kind: "roll", numbers: [2] },
+        action: { kind: "press", target: "field" },
+        note: "",
+      }),
+      rule({
+        id: "buy",
+        when: { kind: "hit", numbers: [4] },
+        action: { kind: "regress", target: "buy", number: 4 },
+        note: "",
+      }),
+      rule({
+        id: "hard",
+        when: { kind: "roll", numbers: [11] },
+        action: { kind: "powerPress", target: "hard", number: 6 },
+        note: "",
+      }),
+      rule({
+        id: "pass",
+        when: { kind: "pointMade" },
+        action: { kind: "press", target: "pass" },
+        note: "",
+      }),
+      rule({
+        id: "down",
+        when: { kind: "hit", numbers: [9] },
+        action: { kind: "takeDown", target: "come" },
+        note: "",
+      }),
+      rule({
+        id: "up",
+        when: { kind: "hit", numbers: [5] },
+        action: { kind: "putUp", target: "place", number: 5 },
+        note: "",
+      }),
+      rule({
+        id: "less",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "decrease", target: "place", number: 6 },
+        note: "",
+      }),
+    ],
+  });
+
+  const started = play(custom, [roll(8)]);
+  assert.equal(started.puck.on && started.puck.point, 8);
+  assert.equal(started.bets.field, 10);
+  assert.equal(started.bets.buy?.[4], 20);
+  assert.equal(started.bets.place[6], 24);
+  assert.equal(started.bets.hard?.[6], 5);
+  assert.equal(started.bets.come, 10);
+
+  const pressedField = play(custom, [roll(8), roll(2)]);
+  assert.equal(pressedField.bets.field, 20);
+
+  const regressed = play(custom, [roll(8), roll(4)]);
+  assert.equal(regressed.bets.buy?.[4], 10);
+
+  const powered = play(custom, [roll(8), roll(11)]);
+  assert.equal(powered.bets.hard?.[6], 15);
+
+  const made = play(custom, [roll(8), roll(8)]);
+  assert.equal(made.puck.on, false);
+  assert.equal(made.bets.pass, 20);
+
+  const down = play(custom, [roll(8), roll(9)]);
+  assert.equal(down.bets.come ?? 0, 0);
+
+  const put = play(custom, [roll(8), roll(5)]);
+  assert.equal(put.bets.place[5], 10);
+
+  const less = play(custom, [roll(9), roll(6)]);
+  assert.equal(less.bets.place[6], 12);
+
+  const resetPlan = plan({
+    id: "custom-reset",
+    name: "Reset",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6 })],
+    rules: [
+      {
+        id: "r",
+        when: { kind: "hit", numbers: [5] },
+        action: { kind: "reset", target: "all" },
+        note: "",
+      },
+    ],
+  });
+  let bets = seedBets(resetPlan.id, table, resetPlan, true);
+  bets = { ...bets, place: { ...bets.place, 6: 36 } };
+  const settled = settle(bets, { on: true, point: 4 }, roll(5), table);
+  const stepped = betsAfterRoll(
+    resetPlan.id,
+    settled.bets,
+    table,
+    { on: true, point: 4 },
+    settled.call,
+    roll(5),
+    {},
+    resetPlan,
+  );
+  assert.equal(stepped.bets.place[6], 12);
+});

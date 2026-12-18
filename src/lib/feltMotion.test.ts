@@ -233,12 +233,12 @@ test("Three Point Molly come bets move and pay the way settle already does", () 
   assert.equal(puck.on, false);
 });
 
-test("come and hardway plans stay off the layout instead of being invented", () => {
+test("come stays off on the come-out and hardways sit on the felt once the point is on", () => {
   const custom: CustomStrategy = {
     id: "custom-come",
     name: "Come plan",
     createdAt: 1,
-    instructions: [],
+    instructions: ["come bet with odds"],
     comeout: [
       {
         id: "c",
@@ -247,6 +247,7 @@ test("come and hardway plans stay off the layout instead of being invented", () 
         workingComeout: true,
         odds: true,
         units: 1,
+        dollars: 10,
       },
     ],
     point: [
@@ -258,31 +259,33 @@ test("come and hardway plans stay off the layout instead of being invented", () 
         workingComeout: false,
         odds: false,
         units: 1,
+        dollars: 5,
       },
     ],
     rules: [],
   };
-  const bets = seedBets(custom.id, table, custom, false);
-  assert.equal(bets.come, 0);
-  assert.equal(spotAmount(bets, "come"), 0);
-  assert.match(layoutGapNote(custom) ?? "", /Come and hardway/);
+  const off = seedBets(custom.id, table, custom, false);
+  assert.equal(off.come, 0);
+  assert.equal(spotAmount(off, "hard:8"), 0);
+  assert.equal(layoutGapNote(custom), null);
   assert.equal(layoutGapNote(null), null);
 
-  const seeded = snapshotBets(bets);
-  cuesForRoll(seeded, seeded, { on: false }, roll(8), table);
-  assert.equal(seeded.pass, bets.pass);
-  assert.deepEqual(seeded.place, {});
+  const on = seedBets(custom.id, table, custom, true);
+  assert.equal(on.come, 10);
+  assert.equal(spotAmount(on, "hard:8"), 5);
+  assert.equal(spotAmount(on, "come"), 10);
 });
 
-test("hardways and don't come are not spots the engine can fill", () => {
+test("hardway chips are a felt spot and don't come still is not", () => {
   const bets: OpenBets = {
     ...emptyBets(),
     pass: 15,
     come: 10,
     comeOn: { 8: 10 },
     comeOddsOn: { 8: 50 },
+    hard: { 6: 5 },
   };
-  assert.equal(spotAmount(bets, "hard:6"), 0);
+  assert.equal(spotAmount(bets, "hard:6"), 5);
   assert.equal(spotAmount(bets, "dc"), 0);
   assert.equal(spotAmount(bets, "comeOn:8"), 10);
 });

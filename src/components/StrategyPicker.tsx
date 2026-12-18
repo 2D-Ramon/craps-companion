@@ -16,13 +16,20 @@ export function StrategyPicker({
   value,
   onChange,
   tableMin = 10,
+  onEditingChange,
 }: {
   value: StrategyId;
   onChange: (id: StrategyId) => void;
   tableMin?: number;
+  onEditingChange?: (open: boolean) => void;
 }) {
   const { customStrategies, deleteCustom } = useStore();
   const [open, setOpen] = useState(false);
+
+  function setBuilder(next: boolean) {
+    setOpen(next);
+    onEditingChange?.(next);
+  }
 
   return (
     <div>
@@ -59,7 +66,7 @@ export function StrategyPicker({
       {!open ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => setBuilder(true)}
           className="mb-3 w-full h-12 rounded-xl border border-gold/40 text-gold font-semibold"
         >
           Create a strategy
@@ -67,10 +74,10 @@ export function StrategyPicker({
       ) : (
         <StrategyBuilder
           tableMin={tableMin}
-          onCancel={() => setOpen(false)}
+          onCancel={() => setBuilder(false)}
           onSaved={(id) => {
             onChange(id);
-            setOpen(false);
+            setBuilder(false);
           }}
         />
       )}

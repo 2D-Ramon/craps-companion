@@ -38,6 +38,8 @@ export type BuiltinStrategyId =
 /** Built-in id or a saved custom id (`custom-…`). */
 export type StrategyId = BuiltinStrategyId | string;
 
+export type HardWay = 4 | 6 | 8 | 10;
+
 export type BetKind = "pass" | "dont" | "field" | "place" | "buy" | "lay" | "come" | "hard";
 export type BetPhase = "comeout" | "point" | "always";
 
@@ -87,6 +89,8 @@ export type StrategyAction = {
   kind: ActionKind;
   target: BetKind | "this" | "all";
   number?: Box;
+  /** Every box this action covers. Set when a rule says "both" or lists numbers. */
+  numbers?: Box[];
   units?: number;
 };
 
@@ -125,6 +129,11 @@ export type OpenBets = {
   come: number;
   comeOn: Partial<Record<Box, number>>;
   comeOddsOn: Partial<Record<Box, number>>;
+  /**
+   * Hard 4, 6, 8, 10. Optional so a session saved before hard ways still loads.
+   * Missing means nothing up.
+   */
+  hard?: Partial<Record<HardWay, number>>;
 };
 
 /** Manual puck correction in force before the roll at `atRoll`. */
@@ -169,8 +178,6 @@ export type PracticeRoll = {
   total: Total;
   at: number;
 };
-
-export type HardWay = 4 | 6 | 8 | 10;
 
 export type PracticeBets = {
   pass: number;
