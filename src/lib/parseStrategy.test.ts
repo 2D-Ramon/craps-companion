@@ -278,6 +278,97 @@ test("dollars stay on their own bet, and one amount covers every number in the c
   );
 });
 
+test("shorthand and shared amounts keep the dollar on every bet in the group", () => {
+  function dollarsOf(text: string, kind: string) {
+    const parsed = parseStrategyText(text);
+    return [...parsed.comeout, ...parsed.point]
+      .filter((b) => b.kind === kind)
+      .map((b) => [b.number ?? "", b.dollars]);
+  }
+
+  assert.deepEqual(dollarsOf("$10 iron cross", "place"), [
+    [5, 10],
+    [6, 10],
+    [8, 10],
+  ]);
+  assert.deepEqual(dollarsOf("$10 iron cross", "field"), [["", 10]]);
+
+  assert.deepEqual(dollarsOf("$10 inside numbers", "place"), [
+    [5, 10],
+    [6, 10],
+    [8, 10],
+    [9, 10],
+  ]);
+  assert.deepEqual(dollarsOf("Place $12 inside", "place"), [
+    [5, 12],
+    [6, 12],
+    [8, 12],
+    [9, 12],
+  ]);
+  assert.deepEqual(dollarsOf("$10 across", "place"), [
+    [4, 10],
+    [5, 10],
+    [6, 10],
+    [8, 10],
+    [9, 10],
+    [10, 10],
+  ]);
+  assert.deepEqual(dollarsOf("Place $12 across", "place"), [
+    [4, 12],
+    [5, 12],
+    [6, 12],
+    [8, 12],
+    [9, 12],
+    [10, 12],
+  ]);
+  assert.deepEqual(dollarsOf("$5 outside numbers", "place"), [
+    [4, 5],
+    [5, 5],
+    [9, 5],
+    [10, 5],
+  ]);
+
+  const molly = parseStrategyText("$10 three point molly");
+  assert.equal(molly.comeout.find((b) => b.kind === "pass")?.dollars, 10);
+  assert.equal(molly.point.find((b) => b.kind === "come")?.dollars, 10);
+
+  assert.deepEqual(dollarsOf("$5 hardways", "hard"), [
+    [4, 5],
+    [6, 5],
+    [8, 5],
+    [10, 5],
+  ]);
+  assert.deepEqual(dollarsOf("$10 hardways", "hard"), [
+    [4, 10],
+    [6, 10],
+    [8, 10],
+    [10, 10],
+  ]);
+  assert.deepEqual(dollarsOf("$5 hard 4 and hard 10", "hard"), [
+    [4, 5],
+    [10, 5],
+  ]);
+  assert.deepEqual(dollarsOf("$5 on hard 6 and hard 8", "hard"), [
+    [6, 5],
+    [8, 5],
+  ]);
+  assert.deepEqual(dollarsOf("$12 on the 6 and 8", "place"), [
+    [6, 12],
+    [8, 12],
+  ]);
+
+  const field = parseStrategyText("$10 field and place 6");
+  assert.equal(field.point.find((b) => b.kind === "field")?.dollars, 10);
+  assert.equal(field.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 10);
+
+  const mixed = parseStrategyText(
+    "When the point is on, place $12 on the 6 and $12 on the 8, come bet with odds, $5 hard 6",
+  );
+  assert.equal(mixed.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 12);
+  assert.equal(mixed.point.find((b) => b.kind === "place" && b.number === 8)?.dollars, 12);
+  assert.equal(mixed.point.find((b) => b.kind === "hard" && b.number === 6)?.dollars, 5);
+});
+
 test("a comma before when switches from come-out to point", () => {
   const p = parseStrategyText("On come out, pass line $10, when the point is on, place $12 on 6 and 8");
   assert.equal(p.comeout.length, 1);

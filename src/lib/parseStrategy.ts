@@ -421,6 +421,11 @@ function bookMoney(tagged: string): MoneyBook {
     { re: /\bhard(?:\s*ways?)?\b/gi, kind: "hard" },
     { re: /\bcome\s+bets?\b|\bcome\s+with\b/gi, kind: "come" },
     { re: /\bfield\b/gi, kind: "field" },
+    { re: /\biron\s*cross\b/gi, kind: "iron" },
+    { re: /\binsides?\b/gi, kind: "inside" },
+    { re: /\bacross\b/gi, kind: "across" },
+    { re: /\boutside\b/gi, kind: "outside" },
+    { re: /\b(?:3|three)[-\s]?point\s+molly\b|\bmolly\b/gi, kind: "molly" },
   ];
   const hits: { index: number; end: number; kind: string }[] = [];
   for (const spec of specs) {
@@ -449,11 +454,47 @@ function bookMoney(tagged: string): MoneyBook {
     raw[i] = moved[1];
     raw[i + 1] = `${moved[2]}${raw[i + 1]}`;
   }
+  if (!kept.length) {
+    applySegmentMoney("place", tagged, byKey, flat);
+    return { byKey, flat };
+  }
   kept.forEach((hit, i) => applySegmentMoney(hit.kind, raw[i] ?? "", byKey, flat));
+  for (let i = 0; i < kept.length - 1; i++) {
+    const prevAmounts = [...(raw[i].match(/«(\d+)»/g) ?? [])];
+    const nextHasAmount = /«\d+»/.test(raw[i + 1] ?? "");
+    if (nextHasAmount || prevAmounts.length !== 1) continue;
+    if (!/\band\s*$/i.test(raw[i].trim())) continue;
+    const shared = Number(prevAmounts[0].replace(/[«»]/g, ""));
+    applySegmentMoney(kept[i + 1].kind, `«${shared}» ${raw[i + 1]}`, byKey, flat);
+  }
   return { byKey, flat };
 }
 
 function applySegmentMoney(kind: string, text: string, byKey: Map<string, number>, flat: Map<string, number>) {
+  const tokens = [...text.matchAll(/«(\d+)»/g)].map((m) => Number(m[1]));
+  const only = tokens.length === 1 ? tokens[0] : undefined;
+  if (only != null && kind === "iron") {
+    for (const n of [5, 6, 8]) byKey.set(`place:${n}`, only);
+    flat.set("field", only);
+    return;
+  }
+  if (only != null && kind === "inside") {
+    for (const n of [5, 6, 8, 9]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "across") {
+    for (const n of [4, 5, 6, 8, 9, 10]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "outside") {
+    for (const n of [4, 5, 9, 10]) byKey.set(`place:${n}`, only);
+    return;
+  }
+  if (only != null && kind === "molly") {
+    flat.set("pass", only);
+    flat.set("come", only);
+    return;
+  }
   const num = `(?:${NUM_SRC})`;
   const sep = `(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)`;
   const list = `((?:${num})(?:${sep}${num})*)`;
@@ -480,13 +521,18 @@ function applySegmentMoney(kind: string, text: string, byKey: Map<string, number
   const odds = text.match(/«(\d+)»\s*odds|\bodds\s*«(\d+)»/i);
   const oddsValue = odds ? Number(odds[1] || odds[2]) : undefined;
   const free = loose.filter((n) => n !== oddsValue);
-  const mentioned = numbersIn(text).filter((n) => {
+  const bare = text.replace(/«\d+»/g, " ");
+  const mentioned = numbersIn(bare).filter((n) => {
     if (kind === "hard") return isHardWay(n);
     if (kind === "place" || kind === "buy" || kind === "lay") return isBox(n);
     return false;
   });
+  const hardways = kind === "hard" && mentioned.length === 0 && /\bhard\s*ways?\b|\bhardways?\b/.test(bare);
   const missing = mentioned.filter((n) => !byKey.has(`${kind}:${n}`));
-  if (free.length === 1 && missing.length) {
+  if (hardways && free.length === 1) {
+    for (const n of [4, 6, 8, 10]) byKey.set(`hard:${n}`, free[0]);
+    flat.set("hard", free[0]);
+  } else if (free.length === 1 && missing.length) {
     for (const n of missing) byKey.set(`${kind}:${n}`, free[0]);
   } else if (!mentioned.length && free.length >= 1) {
     flat.set(kind, free[0]);
@@ -495,7 +541,7 @@ function applySegmentMoney(kind: string, text: string, byKey: Map<string, number
 
 function booked(book: MoneyBook, kind: string, n?: number): number | undefined {
   if (n != null && book.byKey.has(`${kind}:${n}`)) return book.byKey.get(`${kind}:${n}`);
-  if (n == null && book.flat.has(kind)) return book.flat.get(kind);
+  if (book.flat.has(kind)) return book.flat.get(kind);
   return undefined;
 }
 

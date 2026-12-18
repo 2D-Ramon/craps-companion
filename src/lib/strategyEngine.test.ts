@@ -205,6 +205,39 @@ test("a come-out roll that sets the point does not press bets that were off", ()
   assert.equal(next.bets.place[8], 24);
 });
 
+test("a field that is up on the come-out presses when a number hits, and place bets stay off", () => {
+  const custom = plan({
+    id: "custom-field-comeout",
+    name: "Field come-out press",
+    comeout: [bet({ kind: "field", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-field",
+        when: { kind: "hit" },
+        action: { kind: "press", target: "field" },
+        note: "",
+      },
+    ],
+  });
+  const eleven = play(custom, [pair(5, 6)]);
+  assert.equal(eleven.puck.on, false);
+  assert.equal(eleven.bets.field, 10);
+  assert.equal(eleven.bets.place[6] ?? 0, 0);
+  const point = play(custom, [pair(5, 6), pair(1, 3)]);
+  assert.equal(point.puck.on && point.puck.point, 4);
+  assert.equal(point.bets.field, 20);
+  assert.equal(point.bets.place[6], 12);
+  assert.equal(point.bets.place[8], 12);
+  const later = play(custom, [pair(5, 6), pair(1, 3), pair(4, 5)]);
+  assert.equal(later.bets.field, 30);
+  assert.equal(later.bets.place[6], 12);
+  assert.equal(later.bets.place[8], 12);
+});
+
 test("an easy 6 loses a hard 6 and does not press it", () => {
   const custom = plan({
     id: "custom-hard-press",

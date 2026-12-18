@@ -436,8 +436,19 @@ function numberWasUp(bets: OpenBets, n: number): boolean {
   );
 }
 
+/** Come-out hit rules fire only for a bet that was already working on that roll. */
+function comeoutBetWasWorking(w: StrategyWhen, action: StrategyAction, roll: Roll, before: OpenBets): boolean {
+  if (action.target === "field") return (before.field || 0) > 0;
+  if (action.target === "pass") return (before.pass || 0) > 0;
+  if (action.target === "dont") return (before.dont || 0) > 0;
+  const nums = whenNumbers(w);
+  const check = nums.length ? nums : [roll.total];
+  return check.some((n) => numberWasUp(before, n));
+}
+
 function matchWhen(
   w: StrategyWhen,
+  action: StrategyAction,
   puckBefore: Puck,
   call: RollCall,
   roll: Roll,
@@ -454,11 +465,7 @@ function matchWhen(
     return nums.length ? nums.includes(roll.total) : roll.total === w.number;
   }
   const hitLike = w.kind === "hit" || w.kind === "hitsCount";
-  if (hitLike && !puckBefore.on) {
-    const nums = whenNumbers(w);
-    const check = nums.length ? nums : [roll.total];
-    if (!check.some((n) => numberWasUp(before, n))) return false;
-  }
+  if (hitLike && !puckBefore.on && !comeoutBetWasWorking(w, action, roll, before)) return false;
   if (w.kind === "hit") {
     const nums = whenNumbers(w);
     if (nums.length) return nums.includes(roll.total);
@@ -652,7 +659,7 @@ export function afterRoll(
   }
 
   for (const rule of m.rules) {
-    if (!matchWhen(rule.when, puckBefore, call, roll, nextHits, beforeList)) continue;
+    if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList)) continue;
     applyAction(rule.action, next, table, isBox ? box : null, m, call.puck.on, roll, rule.when.kind);
   }
 
