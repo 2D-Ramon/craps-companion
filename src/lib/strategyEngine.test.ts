@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { replayTable } from "./lastRoll";
 import { parseStrategyText } from "./parseStrategy";
-import { hardPays, hardRollResult, passOddsPays, dontOddsPays, settle, workingAmount } from "./payouts";
+import { hardPays, hardRollResult, maxOddsAmount, passOddsPays, dontOddsPays, settle, workingAmount } from "./payouts";
+import { draftFromCustom } from "./parseStrategy";
 import { betsAfterRoll, seedBets } from "./strategies";
+import { migrateCustom, oddsStake } from "./strategyEngine";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
 const table: TableRules = {
@@ -492,4 +494,189 @@ test("custom odds cap at table max and remaining bankroll", () => {
   assert.equal(short.bets.pass, 10);
   assert.equal(short.bets.passOdds, 15);
   assert.equal(workingAmount(short.bets), 25);
+});
+
+test("by-point odds follow the matching pair and skip a blank pair", () => {
+  const dont = plan({
+    id: "custom-dont-by-point",
+    name: "Don't by point",
+    comeout: [
+      bet({
+        kind: "dont",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 40, "5/9": 30 },
+      }),
+    ],
+  });
+  const on4 = play(dont, [roll(4)]);
+  assert.equal(on4.bets.dont, 10);
+  assert.equal(on4.bets.dontOdds, 40);
+  assert.equal(workingAmount(on4.bets), 50);
+
+  const on5 = play(dont, [roll(5)]);
+  assert.equal(on5.bets.dontOdds, 30);
+
+  const on6 = play(dont, [roll(6)]);
+  assert.equal(on6.bets.dontOdds, 0);
+  assert.equal(workingAmount(on6.bets), 10);
+
+  const pass = plan({
+    id: "custom-pass-by-point",
+    name: "Pass by point",
+    comeout: [
+      bet({
+        kind: "pass",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 20, "5/9": 30 },
+      }),
+    ],
+  });
+  assert.equal(play(pass, [roll(10)]).bets.passOdds, 20);
+  assert.equal(play(pass, [roll(9)]).bets.passOdds, 30);
+  assert.equal(play(pass, [roll(8)]).bets.passOdds, 0);
+});
+
+test("don't pass by-point lay odds pay true 1:2, 2:3, and 5:6", () => {
+  const custom = plan({
+    id: "custom-dont-lay-pays",
+    name: "Don't lay pays",
+    comeout: [
+      bet({
+        kind: "dont",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 40, "5/9": 30, "6/8": 24 },
+      }),
+    ],
+  });
+  assert.equal(dontOddsPays(4, 40), 20);
+  assert.equal(dontOddsPays(5, 30), 20);
+  assert.equal(dontOddsPays(6, 24), 20);
+  assert.equal(maxOddsAmount(10, 4, table, true), 60);
+  assert.equal(maxOddsAmount(10, 4, table, false), 30);
+
+  const seven4 = play(custom, [roll(4), roll(7)]);
+  assert.equal(seven4.lastNet, 10 + 20);
+  const seven5 = play(custom, [roll(5), roll(7)]);
+  assert.equal(seven5.lastNet, 10 + 20);
+  const seven6 = play(custom, [roll(6), roll(7)]);
+  assert.equal(seven6.lastNet, 10 + 20);
+
+  const made4 = play(custom, [roll(4), roll(4)]);
+  assert.equal(made4.lastNet, -10 - 40);
+});
+
+test("traveled come odds use that come bet's own point pair", () => {
+  const custom = plan({
+    id: "custom-come-by-point",
+    name: "Come by point",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({
+        kind: "come",
+        phase: "point",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 20, "6/8": 24 },
+      }),
+    ],
+  });
+  const traveled8 = play(custom, [roll(6), roll(8)]);
+  assert.equal(traveled8.bets.comeOn[8], 10);
+  assert.equal(traveled8.bets.comeOddsOn[8], 24);
+
+  const traveled5 = play(custom, [roll(6), roll(5)]);
+  assert.equal(traveled5.bets.comeOn[5], 10);
+  assert.equal(traveled5.bets.comeOddsOn[5] ?? 0, 0);
+
+  const traveled4 = play(custom, [roll(6), roll(4)]);
+  assert.equal(traveled4.bets.comeOddsOn[4], 20);
+
+  const paid = play(custom, [roll(6), roll(8), roll(8)]);
+  assert.equal(paid.lastNet, 10 + passOddsPays(8, 24));
+});
+
+test("by-point odds cap at table max and remaining bankroll, and undo cleanly", () => {
+  const over = plan({
+    id: "custom-dont-over-by-point",
+    name: "Don't over max",
+    comeout: [
+      bet({
+        kind: "dont",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 80 },
+      }),
+    ],
+  });
+  assert.equal(play(over, [roll(4)]).bets.dontOdds, 60);
+
+  const tight = plan({
+    id: "custom-pass-tight-by-point",
+    name: "Tight by point",
+    comeout: [
+      bet({
+        kind: "pass",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 20 },
+      }),
+    ],
+  });
+  const short = replayTable({
+    strategyId: tight.id,
+    table,
+    rolls: [roll(4)],
+    customs: [tight],
+    buyIn: 25,
+  });
+  assert.equal(short.bets.passOdds, 15);
+
+  const undone = play(over, [roll(4)]);
+  assert.equal(undone.bets.dontOdds, 60);
+  const back = play(over, []);
+  assert.equal(back.bets.dontOdds, 0);
+  assert.equal(back.bets.dont, 10);
+});
+
+test("saved by-point odds reload for edit, and flat or boolean odds stay compatible", () => {
+  const saved = plan({
+    id: "custom-edit-by-point",
+    name: "Edit by point",
+    comeout: [
+      bet({
+        kind: "dont",
+        phase: "comeout",
+        dollars: 10,
+        odds: true,
+        oddsByPoint: { "4/10": 40, "5/9": 30 },
+      }),
+    ],
+  });
+  const draft = draftFromCustom(saved);
+  assert.deepEqual(draft.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30 });
+  const migrated = migrateCustom(saved);
+  assert.deepEqual(migrated.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30 });
+
+  assert.equal(
+    oddsStake({ kind: "pass", odds: true, oddsDollars: 20 }, 10, 6, table),
+    20,
+  );
+  assert.equal(oddsStake({ kind: "pass", odds: true }, 10, 6, table), 50);
+  assert.equal(oddsStake({ kind: "pass", odds: false }, 10, 6, table), 0);
+  assert.equal(
+    oddsStake({ kind: "dont", odds: true, oddsByPoint: { "4/10": 40 } }, 10, 4, table),
+    40,
+  );
+  assert.equal(
+    oddsStake({ kind: "dont", odds: true, oddsByPoint: { "4/10": 40 } }, 10, 6, table),
+    0,
+  );
 });

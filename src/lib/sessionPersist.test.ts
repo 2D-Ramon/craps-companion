@@ -392,3 +392,64 @@ test("updating a saved custom strategy keeps its id, selection, and storage", ()
   assert.equal(legacy.customStrategies[0]?.comeout[0]?.odds, true);
   assert.equal(legacy.customStrategies[0]?.comeout[0]?.oddsDollars, undefined);
 });
+
+test("by-point odds survive edit in place and a reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Don't by point",
+      instructions: ["don't pass $10 with $40 odds on 4 and 10, $30 on 5 and 9"],
+      comeout: [
+        {
+          id: "d",
+          kind: "dont",
+          phase: "comeout",
+          workingComeout: false,
+          odds: true,
+          units: 1,
+          dollars: 10,
+          oddsByPoint: { "4/10": 40, "5/9": 30 },
+        },
+      ],
+      point: [],
+      rules: [],
+    },
+    undefined,
+    21,
+    "custom-by-point",
+  );
+  const updated = writeCustom(
+    saved.customs,
+    {
+      name: "Don't by point edited",
+      instructions: ["don't pass $10 with $40 odds on 4/10, $30 on 5/9"],
+      comeout: [
+        {
+          id: "d",
+          kind: "dont",
+          phase: "comeout",
+          workingComeout: false,
+          odds: true,
+          units: 1,
+          dollars: 10,
+          oddsByPoint: { "4/10": 40, "5/9": 30 },
+        },
+      ],
+      point: [],
+      rules: [],
+    },
+    "custom-by-point",
+  );
+  assert.equal(updated.saved.id, "custom-by-point");
+  assert.deepEqual(updated.saved.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30 });
+
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: updated.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.deepEqual(loaded.customStrategies[0]?.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30 });
+  assert.equal(loaded.customStrategies[0]?.comeout[0]?.oddsByPoint?.["6/8"], undefined);
+});

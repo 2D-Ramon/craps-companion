@@ -43,6 +43,15 @@ export type HardWay = 4 | 6 | 8 | 10;
 export type BetKind = "pass" | "dont" | "field" | "place" | "buy" | "lay" | "come" | "hard";
 export type BetPhase = "comeout" | "point" | "always";
 
+/** Paired point groups for odds that change with the number. */
+export type OddsPair = "4/10" | "5/9" | "6/8";
+
+/**
+ * Odds dollars by paired points. A missing or 0 pair means no odds on those
+ * points. The object itself means the bet is in by-point mode.
+ */
+export type OddsByPoint = Partial<Record<OddsPair, number>>;
+
 export type StartBet = {
   id: string;
   kind: BetKind;
@@ -58,6 +67,11 @@ export type StartBet = {
    * so older saved strategies keep their current behavior.
    */
   oddsDollars?: number;
+  /**
+   * When set, odds follow the point pair instead of one flat amount.
+   * Blank or 0 on a pair means no odds on those points.
+   */
+  oddsByPoint?: OddsByPoint;
 };
 
 export type WhenKind =
