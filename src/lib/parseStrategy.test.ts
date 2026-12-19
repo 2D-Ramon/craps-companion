@@ -393,6 +393,92 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /unparsed/);
   assert.match(src, /oddsDollars/);
   assert.match(src, /oddsByPoint/);
+  assert.match(src, /onPoints/);
+  assert.match(src, /onlyOnPoints/);
+  assert.match(src, /action\.dollars/);
+});
+
+test("point-conditional place instructions become onPoints bets, not extra numbers", () => {
+  const one = parseStrategyText("If the point is 6, place $12 on the 8.");
+  assert.equal(one.point.length, 1);
+  assert.equal(one.point[0]?.kind, "place");
+  assert.equal(one.point[0]?.number, 8);
+  assert.equal(one.point[0]?.dollars, 12);
+  assert.deepEqual(one.point[0]?.onPoints, [6]);
+  assert.equal(one.point.some((b) => b.number === 6), false);
+  assert.equal(one.rules.length, 0);
+  assert.equal(one.unparsed.length, 0);
+
+  const both = parseStrategyText(
+    "If the point is 6, place $12 on the 8. If the point is 8, place $12 on the 6.",
+  );
+  assert.deepEqual(
+    both.point.map((b) => [b.kind, b.number, b.dollars, b.onPoints]),
+    [
+      ["place", 8, 12, [6]],
+      ["place", 6, 12, [8]],
+    ],
+  );
+  assert.equal(both.unparsed.length, 0);
+
+  const pair = parseStrategyText("If the point is 4 or 10, place $12 on the 6 and 8.");
+  assert.deepEqual(
+    pair.point.map((b) => [b.number, b.dollars, b.onPoints]),
+    [
+      [6, 12, [4, 10]],
+      [8, 12, [4, 10]],
+    ],
+  );
+  assert.equal(pair.point.some((b) => b.number === 4 || b.number === 10), false);
+  assert.equal(pair.unparsed.length, 0);
+});
+
+test("point-conditional rules keep onlyOnPoints and putUp dollars", () => {
+  const hit = parseStrategyText("If 8 hits when the point is 6, press Place 8.");
+  assert.equal(hit.rules[0]?.when.kind, "hit");
+  assert.deepEqual(hit.rules[0]?.when.numbers, [8]);
+  assert.deepEqual(hit.rules[0]?.when.onlyOnPoints, [6]);
+  assert.equal(hit.rules[0]?.action.kind, "press");
+  assert.equal(hit.rules[0]?.action.number, 8);
+  assert.equal(ruleLine(hit.rules[0]!), "If 8 hits while point is 6 → Press Place 8");
+  assert.equal(hit.unparsed.length, 0);
+
+  const whileHit = parseStrategyText("If 8 hits while the point is 6, press Place 8.");
+  assert.deepEqual(whileHit.rules[0]?.when.onlyOnPoints, [6]);
+  assert.deepEqual(whileHit.rules[0]?.when.numbers, [8]);
+
+  const multi = parseStrategyText("If 8 hits when point is 4 or 10, press Place 8.");
+  assert.deepEqual(multi.rules[0]?.when.onlyOnPoints, [4, 10]);
+  assert.equal(ruleLine(multi.rules[0]!), "If 8 hits while point is 4 or 10 → Press Place 8");
+
+  const put = parseStrategyText("If point is 4 or 10, put up Place 6 $12.");
+  assert.equal(put.rules[0]?.when.kind, "pointOn");
+  assert.deepEqual(put.rules[0]?.when.onlyOnPoints, [4, 10]);
+  assert.equal(put.rules[0]?.action.kind, "putUp");
+  assert.equal(put.rules[0]?.action.target, "place");
+  assert.equal(put.rules[0]?.action.number, 6);
+  assert.equal(put.rules[0]?.action.dollars, 12);
+  assert.equal(put.point.length, 0);
+  assert.equal(ruleLine(put.rules[0]!), "If point is 4 or 10 → Put up Place 6 $12");
+  assert.equal(put.unparsed.length, 0);
+
+  const spoken = parseStrategyText("If point is 4 or 10, put up $12 on 6.");
+  assert.equal(spoken.rules[0]?.action.kind, "putUp");
+  assert.equal(spoken.rules[0]?.action.target, "place");
+  assert.equal(spoken.rules[0]?.action.number, 6);
+  assert.equal(spoken.rules[0]?.action.dollars, 12);
+  assert.deepEqual(spoken.rules[0]?.when.onlyOnPoints, [4, 10]);
+  assert.equal(spoken.unparsed.length, 0);
+
+  const mixed = parseStrategyText(
+    "If the point is 6, place $12 on the 8. If 8 hits when the point is 6, press Place 8. If point is 4 or 10, put up Place 6 $12.",
+  );
+  assert.deepEqual(
+    mixed.point.filter((b) => b.kind === "place").map((b) => [b.number, b.dollars, b.onPoints]),
+    [[8, 12, [6]]],
+  );
+  assert.equal(mixed.rules.length, 2);
+  assert.equal(mixed.unparsed.length, 0);
 });
 
 test("by-point odds phrases stay on the named bet and do not become place bets", () => {

@@ -76,8 +76,13 @@ function place59(min: number): number {
   return Math.max(5, Math.ceil(min / 5) * 5);
 }
 
-export function seedFromCustom(c: CustomStrategy, table: TableRules, puckOn = false): OpenBets {
-  return seedFromPlan(c, table, puckOn);
+export function seedFromCustom(
+  c: CustomStrategy,
+  table: TableRules,
+  puckOn = false,
+  point?: Box,
+): OpenBets {
+  return seedFromPlan(c, table, puckOn, point);
 }
 
 export function seedBets(
@@ -85,8 +90,9 @@ export function seedBets(
   table: TableRules,
   custom?: CustomStrategy | null,
   puckOn = false,
+  point?: Box,
 ): OpenBets {
-  if (custom) return seedFromCustom(custom, table, puckOn);
+  if (custom) return seedFromCustom(custom, table, puckOn, point);
   const min = table.min;
   const b = emptyBets();
   if (id === "track") return b;
@@ -188,8 +194,9 @@ export function alignBetsToPuck(
   table: TableRules,
   puckOn: boolean,
   custom?: CustomStrategy | null,
+  point?: Box,
 ): OpenBets {
-  const seed = seedBets(id, table, custom ?? null, puckOn);
+  const seed = seedBets(id, table, custom ?? null, puckOn, point);
   const next: OpenBets = {
     pass: bets.pass,
     passOdds: bets.passOdds,

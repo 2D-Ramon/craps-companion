@@ -391,9 +391,14 @@ function buildTarget(
     return { target: "this" };
   }
   if (/\bplace\b/.test(spoken)) return finishTarget("place", actionBoxes.length ? actionBoxes : whenBoxes);
+  if (/\bput\s+up\b/.test(spoken) && actionBoxes.length) return finishTarget("place", actionBoxes);
   if (whenBoxes.length) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
   if (/\b(it|that bet)\b/.test(spoken)) return { target: "this" };
   return { target: "all" };
+}
+
+function pointsKey(points?: Box[]): string {
+  return points?.length ? points.join(",") : "";
 }
 
 function pushBet(
@@ -402,12 +407,15 @@ function pushBet(
   phase: BetPhase,
   extra: Partial<StartBet> = {},
 ) {
-  const key = `${kind}-${extra.number ?? ""}-${phase}`;
-  const existing = list.find((b) => `${b.kind}-${b.number ?? ""}-${b.phase}` === key);
+  const key = `${kind}-${extra.number ?? ""}-${phase}-${pointsKey(extra.onPoints)}`;
+  const existing = list.find(
+    (b) => `${b.kind}-${b.number ?? ""}-${b.phase}-${pointsKey(b.onPoints)}` === key,
+  );
   if (existing) {
     if (extra.dollars && !existing.dollars) existing.dollars = extra.dollars;
     if (extra.oddsDollars && !existing.oddsDollars) existing.oddsDollars = extra.oddsDollars;
     if (extra.oddsByPoint && !existing.oddsByPoint) existing.oddsByPoint = extra.oddsByPoint;
+    if (extra.onPoints?.length && !existing.onPoints?.length) existing.onPoints = extra.onPoints;
     if (extra.odds === false) existing.odds = false;
     return;
   }
@@ -663,6 +671,36 @@ function booked(book: MoneyBook, kind: string, n?: number): number | undefined {
   return undefined;
 }
 
+const POINT_WORD = "(?:4|5|6|8|9|10|four|five|six|eight|nine|ten)";
+const POINT_LIST = `${POINT_WORD}(?:\\s*(?:,|or|and)\\s*${POINT_WORD})*`;
+const POINT_SCOPE_RE = new RegExp(
+  `\\b(?:if|when|while)\\s+(?:the\\s+)?point\\s+is\\s+(?!on\\b|set\\b|made\\b|established\\b)(${POINT_LIST})\\b`,
+  "i",
+);
+
+/** Pull "if/when/while the point is 6" (or 4 or 10) out so those numbers are not bets. */
+export function extractPointScope(text: string): { rest: string; points: Box[] | null } {
+  const m = text.match(POINT_SCOPE_RE);
+  if (!m) return { rest: text, points: null };
+  const points = uniqBox(numbersIn(m[1]).filter(isBox));
+  if (!points.length) return { rest: text, points: null };
+  const rest = text
+    .replace(POINT_SCOPE_RE, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[,.\s]+|[,.\s]+$/g, "")
+    .trim();
+  return { rest, points };
+}
+
+function putUpDollarsIn(tagged: string): number | undefined {
+  const taggedAmt = tagged.match(/«(\d+)»/);
+  if (taggedAmt) {
+    const n = Number(taggedAmt[1]);
+    return n > 0 ? n : undefined;
+  }
+  return undefined;
+}
+
 function meaningful(s: string): boolean {
   const stop = new Set([
     "a", "an", "the", "and", "or", "on", "to", "for", "of", "my", "me", "i",
@@ -715,18 +753,28 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     const tagged = tagAmounts(clause, amounts, cursor);
     const display = tagged.replace(/«(\d+)»/g, (_a, n: string) => `$${n}`);
     const clauseOdds = extractByPointOdds(tagged);
-    const spoken = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
+    const spokenOdds = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
+    const scoped = extractPointScope(spokenOdds);
+    const spoken = scoped.points ? scoped.rest : spokenOdds;
     const money = bookMoney(spoken);
     const bound = bindAmounts(spoken);
     const body = bound.text;
     const explicit = phaseOf(body);
-    const phase: BetPhase =
-      explicit ?? (carried === "comeout" && hasPointLanguage(body) ? "point" : carried ?? "point");
+    const phase: BetPhase = scoped.points
+      ? "point"
+      : explicit ?? (carried === "comeout" && hasPointLanguage(body) ? "point" : carried ?? "point");
     if (explicit) carried = explicit;
-    else if (hasPointLanguage(body)) carried = phase;
+    else if (hasPointLanguage(body) || scoped.points) carried = phase;
 
     const split = splitBetAndRule(body);
-    const betText = split.rule ? split.bet : body;
+    const scopedAct = scoped.points ? actionKind(body) : null;
+    const scopedAction =
+      Boolean(scoped.points) &&
+      Boolean(scopedAct) &&
+      scopedAct !== "unsupported" &&
+      !hasTrigger(body);
+    const onPoints = scoped.points ?? undefined;
+    const betText = scopedAction ? "" : split.rule ? split.bet : body;
     const workingComeout = has(body, /\bworking\b/) && has(body, /\bcome\s*out\b/);
     let madeBet = false;
     let madeRule = false;
@@ -741,6 +789,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       pushBet(point, "come", "point", {
         ...mollyOdds,
         dollars: booked(money, "come") ?? dollars,
+        onPoints,
       });
       madeBet = true;
     }
@@ -770,7 +819,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     const dest = phase === "comeout" ? comeout : point;
     if (clauseField) {
       field = true;
-      pushBet(dest, "field", phase, { dollars: booked(money, "field") });
+      pushBet(dest, "field", phase, { dollars: booked(money, "field"), onPoints });
       madeBet = true;
     }
     if (dark) {
@@ -797,6 +846,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           number: n,
           workingComeout,
           dollars: booked(money, "place", n),
+          onPoints,
         });
         madeBet = true;
       }
@@ -806,6 +856,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
         number: n,
         workingComeout,
         dollars: booked(money, "buy", n),
+        onPoints,
       });
       madeBet = true;
     }
@@ -814,6 +865,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
         number: n,
         workingComeout,
         dollars: booked(money, "lay", n),
+        onPoints,
       });
       madeBet = true;
     }
@@ -823,6 +875,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
         workingComeout,
         odds: false,
         dollars: booked(money, "hard", n),
+        onPoints,
       });
       madeBet = true;
     }
@@ -831,6 +884,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       pushBet(point, "come", "point", {
         ...(noOddsSaid(comeSeg.rest) ? { odds: false } : lineOddsExtra(comeSeg.rest, comeSeg.oddsByPoint)),
         dollars: booked(money, "come"),
+        onPoints,
       });
       madeBet = true;
     }
@@ -856,10 +910,11 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       }
     }
 
-    if (split.unsupported && split.rule) {
+    if (split.unsupported && split.rule && !scopedAction) {
       unparsed.push(displayOf(split.rule, display));
-    } else if (split.rule) {
-      const act = actionKind(split.rule);
+    } else if (split.rule || scopedAction) {
+      const ruleText = scopedAction ? body : split.rule ?? body;
+      const act = actionKind(ruleText);
       if (act && act !== "unsupported") {
         const existing = [...comeout, ...point]
           .map((b) => b.number)
@@ -872,8 +927,11 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           ...boxesIn(betText),
           ...existing,
         ]);
-        const when = buildWhen(split.rule, betNums);
-        const target = buildTarget(split.rule, betText, when, [...comeout, ...point]);
+        const when = scopedAction
+          ? { kind: "pointOn" as const, onlyOnPoints: scoped.points ?? undefined }
+          : buildWhen(ruleText, betNums);
+        if (scoped.points && when.kind !== "pointSet") when.onlyOnPoints = scoped.points;
+        const target = buildTarget(ruleText, betText, when, [...comeout, ...point]);
         if (
           (target.target === "place" || target.target === "buy" || target.target === "lay" || target.target === "hard") &&
           target.number == null &&
@@ -881,16 +939,19 @@ export function parseStrategyText(raw: string): ParsedStrategy {
         ) {
           target.target = "this";
         }
+        const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
         rules.push({
           id: rid(),
           when,
-          action: { kind: act, ...target },
+          action: { kind: act, ...target, ...(dollars ? { dollars } : {}) },
           note: raw.trim(),
         });
         madeRule = true;
-        ensureTargetBet(target, when, comeout, point, phase);
-        if (/\$\d+/.test(ruleSlice(display, split.rule))) {
-          unparsed.push(ruleSlice(display, split.rule));
+        if (!(act === "putUp" && scoped.points)) {
+          ensureTargetBet(target, when, comeout, point, phase);
+        }
+        if (/\$\d+/.test(ruleSlice(display, ruleText)) && !(act === "putUp" && dollars)) {
+          unparsed.push(ruleSlice(display, ruleText));
         }
       }
     }
@@ -938,6 +999,10 @@ function ruleSlice(display: string, ruleBody: string): string {
   return idx >= 0 ? display.slice(idx).trim() : display;
 }
 
+function hasKindNumber(comeout: StartBet[], point: StartBet[], kind: BetKind, number?: Box): boolean {
+  return [...comeout, ...point].some((b) => b.kind === kind && (number == null || b.number === number));
+}
+
 function ensureTargetBet(
   target: Pick<StrategyAction, "target" | "number" | "numbers">,
   when: StrategyWhen,
@@ -946,23 +1011,39 @@ function ensureTargetBet(
   phase: BetPhase,
 ) {
   const boxes = (target.numbers?.length ? target.numbers : target.number != null ? [target.number] : []) as Box[];
-  if (target.target === "pass") pushBet(comeout, "pass", "comeout", { odds: true });
-  if (target.target === "dont") pushBet(comeout, "dont", "comeout", { odds: true });
-  if (target.target === "field") pushBet(phase === "comeout" ? comeout : point, "field", phase === "comeout" ? "comeout" : "point");
-  if (target.target === "come" && !boxes.length) pushBet(point, "come", "point", { odds: true });
+  if (target.target === "pass" && !hasKindNumber(comeout, point, "pass")) {
+    pushBet(comeout, "pass", "comeout", { odds: true });
+  }
+  if (target.target === "dont" && !hasKindNumber(comeout, point, "dont")) {
+    pushBet(comeout, "dont", "comeout", { odds: true });
+  }
+  if (target.target === "field" && !hasKindNumber(comeout, point, "field")) {
+    pushBet(phase === "comeout" ? comeout : point, "field", phase === "comeout" ? "comeout" : "point");
+  }
+  if (target.target === "come" && !boxes.length && !hasKindNumber(comeout, point, "come")) {
+    pushBet(point, "come", "point", { odds: true });
+  }
   if (target.target === "place") {
-    for (const n of boxes) pushBet(point, "place", "point", { number: n });
+    for (const n of boxes) {
+      if (!hasKindNumber(comeout, point, "place", n)) pushBet(point, "place", "point", { number: n });
+    }
   }
   if (target.target === "buy") {
-    for (const n of boxes.filter((x) => BUY_BOXES.includes(x))) pushBet(point, "buy", "point", { number: n });
+    for (const n of boxes.filter((x) => BUY_BOXES.includes(x))) {
+      if (!hasKindNumber(comeout, point, "buy", n)) pushBet(point, "buy", "point", { number: n });
+    }
   }
   if (target.target === "lay") {
-    for (const n of boxes) pushBet(point, "lay", "point", { number: n });
+    for (const n of boxes) {
+      if (!hasKindNumber(comeout, point, "lay", n)) pushBet(point, "lay", "point", { number: n });
+    }
   }
   if (target.target === "hard") {
-    for (const n of boxes.filter(isHardWay)) pushBet(point, "hard", "point", { number: n, odds: false });
+    for (const n of boxes.filter(isHardWay)) {
+      if (!hasKindNumber(comeout, point, "hard", n)) pushBet(point, "hard", "point", { number: n, odds: false });
+    }
   }
-  if (when.kind === "roll" && target.target === "field") {
+  if (when.kind === "roll" && target.target === "field" && !hasKindNumber(comeout, point, "field")) {
     pushBet(point, "field", "point");
   }
 }
@@ -996,7 +1077,16 @@ export function mergeParsed(into: ParsedStrategy, add: ParsedStrategy): ParsedSt
     if (!comeout.some((x) => x.kind === b.kind && x.number === b.number)) comeout.push(b);
   }
   for (const b of add.point) {
-    if (!point.some((x) => x.kind === b.kind && x.number === b.number)) point.push(b);
+    if (
+      !point.some(
+        (x) =>
+          x.kind === b.kind &&
+          x.number === b.number &&
+          pointsKey(x.onPoints) === pointsKey(b.onPoints),
+      )
+    ) {
+      point.push(b);
+    }
   }
   const unparsed = [...(into.unparsed ?? [])];
   for (const u of add.unparsed ?? []) {

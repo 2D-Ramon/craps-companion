@@ -70,15 +70,53 @@ export function cleanOddsByPoint(raw: unknown): OddsByPoint | undefined {
   return next;
 }
 
+/** Sorted unique box numbers. Empty or missing stays undefined so Any keeps working. */
+export function cleanOnPoints(raw: unknown): Box[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const next = BOXES.filter((n) => raw.map(Number).includes(n));
+  return next.length ? next : undefined;
+}
+
 function cleanStartBet(b: StartBet): StartBet {
-  if (b.oddsByPoint == null) return b;
-  return { ...b, oddsByPoint: cleanOddsByPoint(b.oddsByPoint) ?? {} };
+  const oddsByPoint = b.oddsByPoint == null ? b.oddsByPoint : cleanOddsByPoint(b.oddsByPoint) ?? {};
+  const onPoints = cleanOnPoints(b.onPoints);
+  if (oddsByPoint === b.oddsByPoint && onPoints === b.onPoints) return b;
+  const next = { ...b };
+  if (b.oddsByPoint != null) next.oddsByPoint = oddsByPoint;
+  if (onPoints) next.onPoints = onPoints;
+  else delete next.onPoints;
+  return next;
+}
+
+function cleanRule(r: StrategyRule): StrategyRule {
+  const onlyOnPoints = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
+  const dollars =
+    r.action.kind === "putUp" && r.action.dollars != null && Number(r.action.dollars) > 0
+      ? Math.round(Number(r.action.dollars))
+      : undefined;
+  const when = { ...r.when };
+  if (onlyOnPoints) when.onlyOnPoints = onlyOnPoints;
+  else delete when.onlyOnPoints;
+  const action = { ...r.action };
+  if (dollars) action.dollars = dollars;
+  else delete action.dollars;
+  return { ...r, when, action };
+}
+
+/** True when this point filter allows the bet or rule on the puck in force. */
+export function pointFilterAllows(points: Box[] | undefined, puck: Puck): boolean {
+  if (!points?.length) return true;
+  return puck.on && points.includes(puck.point);
+}
+
+function puckInForce(puckBefore: Puck, call: RollCall): Puck {
+  return puckBefore.on ? puckBefore : call.puck;
 }
 
 export function migrateCustom(c: CustomStrategy): CustomStrategy {
   const comeout = Array.isArray(c.comeout) ? c.comeout.map(cleanStartBet) : [];
   const point = Array.isArray(c.point) ? c.point.map(cleanStartBet) : [];
-  const rules = Array.isArray(c.rules) ? c.rules : [];
+  const rules = Array.isArray(c.rules) ? c.rules.map(cleanRule) : [];
   const instructions = Array.isArray(c.instructions) ? c.instructions : [];
   if (comeout.length || point.length) {
     return { ...c, comeout, point, rules, instructions };
@@ -121,6 +159,7 @@ export function startBet(
     dollars: extra.dollars,
     oddsDollars: extra.oddsDollars,
     oddsByPoint: extra.oddsByPoint != null ? cleanOddsByPoint(extra.oddsByPoint) ?? {} : undefined,
+    onPoints: cleanOnPoints(extra.onPoints),
     number: extra.number,
   };
 }
@@ -235,7 +274,10 @@ export function actionLabel(a: StrategyAction): string {
   if (a.kind === "decrease") return `Decrease ${tgt}`;
   if (a.kind === "sameBet") return `Same bet / collect ${tgt}`;
   if (a.kind === "takeDown") return `Take down ${tgt}`;
-  if (a.kind === "putUp") return `Put up ${tgt}`;
+  if (a.kind === "putUp") {
+    const amt = a.dollars && a.dollars > 0 ? ` $${Math.round(a.dollars)}` : "";
+    return `Put up ${tgt}${amt}`;
+  }
   if (a.kind === "off") return `Mark ${tgt} off`;
   if (a.kind === "working") return `Mark ${tgt} working`;
   if (a.kind === "reset") return "Reset to starting bets";
@@ -243,7 +285,13 @@ export function actionLabel(a: StrategyAction): string {
 }
 
 export function ruleLine(r: StrategyRule): string {
-  return `${whenLabel(r.when)} → ${actionLabel(r.action)}`;
+  const pts = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
+  const list = pts?.length ? pts.join(" or ") : "";
+  if (r.when.kind === "pointOn" && list) {
+    return `If point is ${list} → ${actionLabel(r.action)}`;
+  }
+  const scope = list ? ` while point is ${list}` : "";
+  return `${whenLabel(r.when)}${scope} → ${actionLabel(r.action)}`;
 }
 
 export function describeCustom(c: CustomStrategy): string {
@@ -275,10 +323,19 @@ export function betAmount(b: StartBet, table: TableRules): number {
   return table.min * u;
 }
 
-function applyStartList(bets: OpenBets, list: StartBet[], table: TableRules, puckOn: boolean) {
+function applyStartList(
+  bets: OpenBets,
+  list: StartBet[],
+  table: TableRules,
+  puckOn: boolean,
+  point?: Box,
+) {
   for (const b of list) {
     const onComeout = !puckOn;
     const amt = betAmount(b, table);
+    if (b.onPoints?.length) {
+      if (!puckOn || point == null || !b.onPoints.includes(point)) continue;
+    }
     // Come is a point-on bet. It can sit in either list and still waits for a point.
     if (b.kind === "come") {
       if (!puckOn) continue;
@@ -312,7 +369,12 @@ function applyStartList(bets: OpenBets, list: StartBet[], table: TableRules, puc
   }
 }
 
-export function seedFromPlan(c: CustomStrategy, table: TableRules, puckOn: boolean): OpenBets {
+export function seedFromPlan(
+  c: CustomStrategy,
+  table: TableRules,
+  puckOn: boolean,
+  point?: Box,
+): OpenBets {
   const m = migrateCustom(c);
   const bets = emptyBets();
   if (!m.comeout.length && !m.point.length) {
@@ -324,13 +386,19 @@ export function seedFromPlan(c: CustomStrategy, table: TableRules, puckOn: boole
     }
     return bets;
   }
-  applyStartList(bets, m.comeout, table, puckOn);
-  applyStartList(bets, m.point, table, puckOn);
+  applyStartList(bets, m.comeout, table, puckOn, point);
+  applyStartList(bets, m.point, table, puckOn, point);
   return bets;
 }
 
-export function mergeStartBets(into: OpenBets, list: StartBet[], table: TableRules, puckOn: boolean) {
-  applyStartList(into, list, table, puckOn);
+export function mergeStartBets(
+  into: OpenBets,
+  list: StartBet[],
+  table: TableRules,
+  puckOn: boolean,
+  point?: Box,
+) {
+  applyStartList(into, list, table, puckOn, point);
 }
 
 type Slot = {
@@ -520,7 +588,11 @@ function matchWhen(
   before: OpenBets,
 ): boolean {
   if (w.kind === "comeout") return !puckBefore.on;
-  if (w.kind === "pointOn") return puckBefore.on;
+  if (w.kind === "pointOn") {
+    if (puckBefore.on) return true;
+    // A point-scoped rule should land on the roll that establishes a matching point.
+    return Boolean(w.onlyOnPoints?.length && call.puck.on);
+  }
   if (w.kind === "pointSet") return !puckBefore.on && call.puck.on;
   if (w.kind === "pointMade") return Boolean(call.pointMade);
   if (w.kind === "sevenOut") return Boolean(call.sevenOut);
@@ -554,10 +626,12 @@ function applyAction(
   puckOn: boolean,
   roll: Roll,
   whenKind: StrategyWhen["kind"],
+  point?: Box,
+  cash?: number,
 ) {
   if (a.kind === "sameBet" || a.kind === "off" || a.kind === "working") return;
   if (a.kind === "reset") {
-    const fresh = seedFromPlan(custom, table, puckOn);
+    const fresh = seedFromPlan(custom, table, puckOn, point);
     bets.pass = fresh.pass;
     bets.dont = fresh.dont;
     bets.field = fresh.field;
@@ -591,9 +665,20 @@ function applyAction(
     return;
   }
   if (a.kind === "putUp") {
+    let left = cash;
     for (const slot of slots) {
-      const unit = slotUnit(custom, table, slot) * (a.units ?? 1);
-      writeSlot(bets, slot, unit);
+      let unit =
+        a.dollars && a.dollars > 0
+          ? Math.round(a.dollars)
+          : slotUnit(custom, table, slot) * (a.units ?? 1);
+      const cur = readSlot(bets, slot);
+      if (left != null && unit > cur) {
+        const extra = unit - cur;
+        const allowed = Math.min(extra, Math.max(0, Math.floor(left)));
+        unit = cur + allowed;
+        left = Math.max(0, left - allowed);
+      }
+      if (unit > 0) writeSlot(bets, slot, unit);
     }
     return;
   }
@@ -664,9 +749,13 @@ function maintainLineOdds(
 }
 
 /** Keep one come flat in the come area while the point is on. Odds follow a come point. */
-function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, cash?: number) {
+function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, puck: Puck, cash?: number) {
   const come = planCome(m);
-  if (!come) return;
+  if (!come) return cash;
+  if (!pointFilterAllows(come.onPoints, puck)) {
+    next.come = 0;
+    return cash;
+  }
   let left = cash;
   if (come.odds) {
     for (const box of BOXES) {
@@ -687,12 +776,14 @@ function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, cash
     return;
   }
   if (!next.come) next.come = betAmount(come, table);
+  return left;
 }
 
 /** An easy way takes the hardway down. The plan puts that bet back for the next roll. */
-function restoreHard(next: OpenBets, m: CustomStrategy, table: TableRules, roll: Roll) {
+function restoreHard(next: OpenBets, m: CustomStrategy, table: TableRules, roll: Roll, puck: Puck) {
   for (const b of planBets(m)) {
     if (b.kind !== "hard" || !isHardWay(b.number)) continue;
+    if (!pointFilterAllows(b.onPoints, puck)) continue;
     if ((next.hard?.[b.number] ?? 0) > 0) continue;
     if (hardRollResult(roll, b.number) !== "lose") continue;
     if (roll.total !== b.number) continue;
@@ -747,24 +838,38 @@ export function afterRoll(
   }
 
   if (!puckBefore.on && call.puck.on) {
-    applyStartList(next, m.point, table, true);
+    applyStartList(next, m.point, table, true, call.puck.point);
     applyStartList(
       next,
       m.comeout.filter((b) => b.kind === "come" || b.kind === "hard"),
       table,
       true,
+      call.puck.point,
     );
   }
 
+  let left = cash;
   if (call.puck.on) {
-    const left = maintainLineOdds(next, m, table, call.puck.point, cash);
-    maintainCome(next, m, table, left);
-    restoreHard(next, m, table, roll);
+    left = maintainLineOdds(next, m, table, call.puck.point, cash);
+    left = maintainCome(next, m, table, call.puck, left);
+    restoreHard(next, m, table, roll, call.puck);
   }
 
   for (const rule of m.rules) {
     if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList)) continue;
-    applyAction(rule.action, next, table, isBox ? box : null, m, call.puck.on, roll, rule.when.kind);
+    if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
+    applyAction(
+      rule.action,
+      next,
+      table,
+      isBox ? box : null,
+      m,
+      call.puck.on,
+      roll,
+      rule.when.kind,
+      call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
+      left,
+    );
   }
 
   if (call.sevenOut) {

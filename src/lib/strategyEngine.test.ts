@@ -5,7 +5,7 @@ import { parseStrategyText } from "./parseStrategy";
 import { hardPays, hardRollResult, maxOddsAmount, passOddsPays, dontOddsPays, settle, workingAmount } from "./payouts";
 import { draftFromCustom } from "./parseStrategy";
 import { betsAfterRoll, seedBets } from "./strategies";
-import { migrateCustom, oddsStake } from "./strategyEngine";
+import { migrateCustom, oddsStake, ruleLine } from "./strategyEngine";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
 const table: TableRules = {
@@ -678,5 +678,194 @@ test("saved by-point odds reload for edit, and flat or boolean odds stay compati
   assert.equal(
     oddsStake({ kind: "dont", odds: true, oddsByPoint: { "4/10": 40 } }, 10, 6, table),
     0,
+  );
+});
+
+test("onPoints places a point bet only on the named points, and Any stays compatible", () => {
+  const custom = plan({
+    id: "custom-on-points",
+    name: "Point filter",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12, onPoints: [6] }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "buy", phase: "point", number: 4, dollars: 25, onPoints: [4, 10] }),
+      bet({ kind: "lay", phase: "point", number: 5, dollars: 20, onPoints: [8] }),
+      bet({ kind: "field", phase: "point", dollars: 10, onPoints: [6] }),
+      bet({ kind: "come", phase: "point", dollars: 10, odds: false, onPoints: [6] }),
+      bet({ kind: "hard", phase: "point", number: 8, dollars: 5, odds: false, onPoints: [6] }),
+    ],
+  });
+
+  const comeout = seedBets(custom.id, table, custom, false);
+  assert.equal(comeout.place[8] ?? 0, 0);
+  assert.equal(comeout.field, 0);
+  assert.equal(comeout.come ?? 0, 0);
+
+  const on6 = play(custom, [roll(6)]);
+  assert.equal(on6.puck.on && on6.puck.point, 6);
+  assert.equal(on6.bets.place[8], 12);
+  assert.equal(on6.bets.place[6], 12);
+  assert.equal(on6.bets.buy?.[4] ?? 0, 0);
+  assert.equal(on6.bets.lay?.[5] ?? 0, 0);
+  assert.equal(on6.bets.field, 10);
+  assert.equal(on6.bets.come, 10);
+  assert.equal(on6.bets.hard?.[8], 5);
+  assert.equal(workingAmount(on6.bets), 10 + 50 + 12 + 12 + 10 + 10 + 5);
+
+  const on8 = play(custom, [roll(8)]);
+  assert.equal(on8.bets.place[8] ?? 0, 0);
+  assert.equal(on8.bets.place[6], 12);
+  assert.equal(on8.bets.lay?.[5], 20);
+  assert.equal(on8.bets.field, 0);
+  assert.equal(on8.bets.come ?? 0, 0);
+  assert.equal(on8.bets.hard?.[8] ?? 0, 0);
+  assert.equal(workingAmount(on8.bets), 10 + 50 + 12 + 20);
+
+  const on4 = play(custom, [roll(4)]);
+  assert.equal(on4.bets.buy?.[4], 25);
+  assert.equal(on4.bets.place[8] ?? 0, 0);
+
+  const opened = seedBets(custom.id, table, custom, true, 6);
+  assert.equal(opened.place[8], 12);
+  assert.equal(opened.field, 10);
+  assert.equal(opened.come, 10);
+
+  const paid = play(custom, [roll(6), roll(8)]);
+  assert.equal(paid.lastNet, 4);
+  assert.equal(paid.bets.place[8], 12);
+  assert.equal(paid.bets.field, 10);
+
+  const skipped = play(custom, [roll(5), roll(8)]);
+  assert.equal(skipped.bets.place[8] ?? 0, 0);
+  assert.equal(skipped.lastNet, 0);
+
+  const undone = play(custom, [roll(6)]);
+  assert.equal(undone.bets.place[8], 12);
+  assert.equal(undone.bets.come, 10);
+  assert.equal(undone.pnl, on6.pnl);
+
+  const any = plan({
+    id: "custom-any-point",
+    name: "Any point",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 8, dollars: 12 })],
+  });
+  assert.equal(play(any, [roll(5)]).bets.place[8], 12);
+  const draft = draftFromCustom(custom);
+  assert.deepEqual(draft.point.find((b) => b.kind === "place" && b.number === 8)?.onPoints, [6]);
+  assert.equal(draft.point.find((b) => b.kind === "place" && b.number === 6)?.onPoints, undefined);
+  assert.deepEqual(migrateCustom(custom).point.find((b) => b.number === 4)?.onPoints, [4, 10]);
+});
+
+test("onlyOnPoints fires a rule on a matching point and skips other points and the come-out", () => {
+  const custom = plan({
+    id: "custom-only-on-points",
+    name: "Scoped press",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 8, dollars: 12 })],
+    rules: [
+      {
+        id: "press-8",
+        when: { kind: "hit", numbers: [8], onlyOnPoints: [6] },
+        action: { kind: "press", target: "place", number: 8 },
+        note: "",
+      },
+    ],
+  });
+
+  const comeout = play(custom, [pair(5, 6)]);
+  assert.equal(comeout.puck.on, false);
+  assert.equal(comeout.bets.place[8] ?? 0, 0);
+
+  const matched = play(custom, [roll(6), pair(3, 5)]);
+  assert.equal(matched.bets.place[8], 24);
+  assert.equal(matched.lastNet, 14);
+
+  const skipped = play(custom, [roll(5), pair(3, 5)]);
+  assert.equal(skipped.puck.on && skipped.puck.point, 5);
+  assert.equal(skipped.bets.place[8], 12);
+
+  const undone = play(custom, [roll(6)]);
+  assert.equal(undone.bets.place[8], 12);
+});
+
+test("putUp uses explicit dollars or table min, and onlyOnPoints can put the bet up", () => {
+  const named = plan({
+    id: "custom-putup-dollars",
+    name: "Put up named",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn", onlyOnPoints: [4, 10] },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const on4 = play(named, [roll(4)]);
+  assert.equal(on4.bets.place[6], 12);
+  assert.equal(workingAmount(on4.bets), 10 + 30 + 12);
+
+  const on5 = play(named, [roll(5)]);
+  assert.equal(on5.bets.place[6] ?? 0, 0);
+
+  const blank = plan({
+    id: "custom-putup-min",
+    name: "Put up min",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn", onlyOnPoints: [5] },
+        action: { kind: "putUp", target: "place", number: 9 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(play(blank, [roll(5)]).bets.place[9], 10);
+  assert.equal(play(blank, [roll(6)]).bets.place[9] ?? 0, 0);
+
+  const tight = replayTable({
+    strategyId: named.id,
+    table,
+    rolls: [roll(4)],
+    customs: [named],
+    buyIn: 45,
+  });
+  assert.equal(tight.bets.pass, 10);
+  assert.equal(tight.bets.passOdds, 30);
+  assert.equal(tight.bets.place[6], 5);
+  assert.equal(workingAmount(tight.bets), 45);
+});
+
+test("ruleLine shows onlyOnPoints and putUp dollars", () => {
+  assert.equal(
+    ruleLine({
+      id: "a",
+      when: { kind: "hit", numbers: [8], onlyOnPoints: [6] },
+      action: { kind: "press", target: "place", number: 8 },
+      note: "",
+    }),
+    "If 8 hits while point is 6 → Press Place 8",
+  );
+  assert.equal(
+    ruleLine({
+      id: "b",
+      when: { kind: "pointOn", onlyOnPoints: [4, 10] },
+      action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+      note: "",
+    }),
+    "If point is 4 or 10 → Put up Place 6 $12",
+  );
+  assert.equal(
+    ruleLine({
+      id: "c",
+      when: { kind: "pointOn" },
+      action: { kind: "putUp", target: "hard", number: 8 },
+      note: "",
+    }),
+    "While the point is on → Put up Hard 8",
   );
 });
