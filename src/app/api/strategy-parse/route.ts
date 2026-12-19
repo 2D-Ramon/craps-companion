@@ -20,6 +20,7 @@ Bets: pass, dont, field, place (4,5,6,8,9,10), buy (4,5,9,10), lay (4,5,6,8,9,10
 dollars: the wager. "$10", "12 dollars", and "5 bucks" are dollars on that bet. Never treat a dollar amount as a box or bet number.
 workingComeout: true only if they say the bet stays working on the come-out.
 odds: true on pass, don't pass, and come when they want odds.
+oddsDollars: the exact odds wager when they name one. "$10 with $20 odds" is dollars 10 and oddsDollars 20. "max odds" or odds with no dollar amount leaves oddsDollars out, which means max odds. "no odds" is odds false.
 
 Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
 Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
@@ -46,7 +47,7 @@ unparsed: every fragment you could not turn into a bet or a rule. Never drop it 
 JSON only:
 {
   "name": "short name",
-  "comeout": [{"kind":"pass","phase":"comeout","workingComeout":false,"odds":true,"units":1,"dollars":10}],
+  "comeout": [{"kind":"pass","phase":"comeout","workingComeout":false,"odds":true,"units":1,"dollars":10,"oddsDollars":20}],
   "point": [{"kind":"place","number":6,"phase":"point","workingComeout":false,"odds":false,"units":1,"dollars":12},{"kind":"come","phase":"point","odds":true,"units":1},{"kind":"hard","number":8,"phase":"point","odds":false,"units":1,"dollars":5}],
   "rules": [{"when":{"kind":"hitsCount","number":6,"numbers":[6,8],"hits":2},"action":{"kind":"press","target":"place","number":6,"numbers":[6,8]},"note":""}],
   "unparsed": []
@@ -61,6 +62,8 @@ function hydrateBets(raw: unknown): StartBet[] {
       odds: Boolean(b.odds),
       units: Number(b.units) || 1,
       dollars: b.dollars != null ? Number(b.dollars) : undefined,
+      oddsDollars:
+        b.oddsDollars != null && Number(b.oddsDollars) > 0 ? Number(b.oddsDollars) : undefined,
     }),
   );
 }

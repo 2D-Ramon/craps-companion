@@ -51,6 +51,12 @@ export function oddsMultiple(point: Box, table: TableRules): number {
   return 5;
 }
 
+/** Table max odds on this flat, in dollars. */
+export function maxOddsAmount(flat: number, point: Box, table: TableRules): number {
+  if (flat <= 0) return 0;
+  return flat * oddsMultiple(point, table);
+}
+
 export function passOddsPays(point: Box, amount: number): number {
   if (point === 4 || point === 10) return Math.floor(amount * 2);
   if (point === 5 || point === 9) return Math.floor((amount * 3) / 2);
@@ -250,7 +256,9 @@ export function settle(
   bets: OpenBets,
   puck: Puck,
   roll: Roll,
-  table: TableRules
+  table: TableRules,
+  /** Built-in strategies take max odds here. Custom plans place their own amount after settle. */
+  autoLineOdds = true,
 ): { bets: OpenBets; delta: number; call: RollCall; marks: SettleMark[] } {
   const call = applyRoll(puck, roll.total);
   let delta = 0;
@@ -317,7 +325,7 @@ export function settle(
         note(marks, "pass", "lost", bets.pass);
         note(marks, "dont", "paid", bets.dont, undefined, bets.dont);
       }
-    } else if (call.puck.on) {
+    } else if (call.puck.on && autoLineOdds) {
       const point = call.puck.point;
       const mult = oddsMultiple(point, table);
       if (bets.pass && !bets.passOdds) {

@@ -15,7 +15,7 @@ import type {
   TableRules,
   WhenKind,
 } from "./types";
-import { emptyBets, hardRollResult, oddsMultiple } from "./payouts";
+import { emptyBets, hardRollResult, maxOddsAmount, workingAmount } from "./payouts";
 import type { RollCall } from "./puck";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
@@ -94,8 +94,38 @@ export function startBet(
     odds: extra.odds ?? (kind === "pass" || kind === "dont" || kind === "come"),
     units: extra.units ?? 1,
     dollars: extra.dollars,
+    oddsDollars: extra.oddsDollars,
     number: extra.number,
   };
+}
+
+/**
+ * Odds chips for one line or come flat.
+ * `odds: false` is no odds. `odds: true` with no dollar amount is max odds.
+ * A custom amount is capped by table max and, when cash is known, by the pocket.
+ */
+export function oddsStake(
+  bet: Pick<StartBet, "odds" | "oddsDollars"> | undefined,
+  flat: number,
+  point: Box,
+  table: TableRules,
+  available?: number,
+): number {
+  if (!bet?.odds || flat <= 0) return 0;
+  const max = maxOddsAmount(flat, point, table);
+  let want = bet.oddsDollars && bet.oddsDollars > 0 ? Math.round(bet.oddsDollars) : max;
+  want = Math.min(want, max);
+  if (available != null) want = Math.min(want, Math.max(0, Math.floor(available)));
+  return want > 0 ? want : 0;
+}
+
+function planBet(m: CustomStrategy, kind: "pass" | "dont" | "come"): StartBet | undefined {
+  return [...m.comeout, ...m.point].find((b) => b.kind === kind);
+}
+
+/** Pocket cash left after the chips already on the layout. */
+export function pocketCash(bankroll: number, bets: OpenBets): number {
+  return Math.max(0, Math.floor(bankroll - workingAmount(bets)));
 }
 
 export function kindLabel(kind: BetKind, number?: number): string {
@@ -567,17 +597,55 @@ function comePoints(bets: OpenBets): number {
   return BOXES.reduce((n, box) => n + ((bets.comeOn?.[box] ?? 0) > 0 ? 1 : 0), 0);
 }
 
+/** Pass and Don't Pass odds follow the custom plan while the point is on. */
+function maintainLineOdds(
+  next: OpenBets,
+  m: CustomStrategy,
+  table: TableRules,
+  point: Box,
+  cash?: number,
+) {
+  let left = cash;
+  const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true } : undefined);
+  if (next.pass) {
+    if (!passBet?.odds) next.passOdds = 0;
+    else if (!(next.passOdds > 0)) {
+      next.passOdds = oddsStake(passBet, next.pass, point, table, left);
+      if (left != null) left = Math.max(0, left - next.passOdds);
+    }
+  } else {
+    next.passOdds = 0;
+  }
+  const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true } : undefined);
+  if (next.dont) {
+    if (!dontBet?.odds) next.dontOdds = 0;
+    else if (!(next.dontOdds > 0)) {
+      next.dontOdds = oddsStake(dontBet, next.dont, point, table, left);
+      if (left != null) left = Math.max(0, left - next.dontOdds);
+    }
+  } else {
+    next.dontOdds = 0;
+  }
+  return left;
+}
+
 /** Keep one come flat in the come area while the point is on. Odds follow a come point. */
-function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules) {
+function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, cash?: number) {
   const come = planCome(m);
   if (!come) return;
+  let left = cash;
   if (come.odds) {
     for (const box of BOXES) {
       const flat = next.comeOn?.[box] ?? 0;
       if (flat > 0 && !(next.comeOddsOn?.[box] ?? 0)) {
-        next.comeOddsOn[box] = flat * oddsMultiple(box, table);
+        const stake = oddsStake(come, flat, box, table, left);
+        if (stake) next.comeOddsOn[box] = stake;
+        else delete next.comeOddsOn[box];
+        if (left != null) left = Math.max(0, left - stake);
       }
     }
+  } else {
+    next.comeOddsOn = {};
   }
   const limit = comePointLimit(m);
   if (limit != null && comePoints(next) >= limit) {
@@ -607,6 +675,7 @@ export function afterRoll(
   call: RollCall,
   roll: Roll,
   hits: HitMap,
+  cash?: number,
 ): { bets: OpenBets; hits: HitMap } {
   const m = migrateCustom(custom);
   const next: OpenBets = {
@@ -654,7 +723,8 @@ export function afterRoll(
   }
 
   if (call.puck.on) {
-    maintainCome(next, m, table);
+    const left = maintainLineOdds(next, m, table, call.puck.point, cash);
+    maintainCome(next, m, table, left);
     restoreHard(next, m, table, roll);
   }
 

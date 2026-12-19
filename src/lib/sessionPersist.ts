@@ -17,6 +17,44 @@ export function emptyPersist(): Persist {
 }
 
 /**
+ * Save a new custom strategy, or replace an existing one in place.
+ * Same id and createdAt stay put so a selected strategy remains selected.
+ */
+export function writeCustom(
+  customs: CustomStrategy[],
+  input: Omit<CustomStrategy, "id" | "createdAt">,
+  existingId?: string,
+  now = Date.now(),
+  newId?: string,
+): { customs: CustomStrategy[]; saved: CustomStrategy } {
+  const name = input.name.trim();
+  const list = Array.isArray(customs) ? customs : [];
+  if (existingId) {
+    const idx = list.findIndex((c) => c && c.id === existingId);
+    if (idx >= 0) {
+      const prev = list[idx];
+      const saved = migrateCustom({
+        ...prev,
+        ...input,
+        name,
+        id: prev.id,
+        createdAt: prev.createdAt,
+      });
+      const next = list.slice();
+      next[idx] = saved;
+      return { customs: next, saved };
+    }
+  }
+  const saved = migrateCustom({
+    ...input,
+    name,
+    id: newId ?? `custom-${now}`,
+    createdAt: now,
+  });
+  return { customs: [saved, ...list], saved };
+}
+
+/**
  * The live session stays on the History list as a way back to the table.
  * Delete is withheld for that row so a tap cannot drop the game in progress.
  * The store still clears `activeId` if that id is removed some other way.

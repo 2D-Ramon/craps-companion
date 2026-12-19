@@ -402,6 +402,8 @@ function pushBet(
   const existing = list.find((b) => `${b.kind}-${b.number ?? ""}-${b.phase}` === key);
   if (existing) {
     if (extra.dollars && !existing.dollars) existing.dollars = extra.dollars;
+    if (extra.oddsDollars && !existing.oddsDollars) existing.oddsDollars = extra.oddsDollars;
+    if (extra.odds === false) existing.odds = false;
     return;
   }
   list.push(startBet(kind, phase, extra));
@@ -419,7 +421,7 @@ function bookMoney(tagged: string): MoneyBook {
     { re: /\bbuy\b/gi, kind: "buy" },
     { re: /\blay\b/gi, kind: "lay" },
     { re: /\bhard(?:\s*ways?)?\b/gi, kind: "hard" },
-    { re: /\bcome\s+bets?\b|\bcome\s+with\b/gi, kind: "come" },
+    { re: /\bcome\s+bets?\b|\bcome\s+with\b|\bcome\b(?!\s*out)/gi, kind: "come" },
     { re: /\bfield\b/gi, kind: "field" },
     { re: /\biron\s*cross\b/gi, kind: "iron" },
     { re: /\binsides?\b/gi, kind: "inside" },
@@ -539,6 +541,24 @@ function applySegmentMoney(kind: string, text: string, byKey: Map<string, number
   }
 }
 
+function noOddsSaid(t: string): boolean {
+  return /\bno odds\b|\bflat only\b/.test(t);
+}
+
+/** Dollar amount named as odds, not the flat wager. */
+function oddsDollarsIn(tagged: string): number | undefined {
+  const m = tagged.match(/«(\d+)»\s*odds\b|\bodds(?:\s+of)?\s*«(\d+)»/i);
+  if (!m) return undefined;
+  const n = Number(m[1] || m[2]);
+  return n > 0 ? n : undefined;
+}
+
+function lineOddsExtra(tagged: string, body: string): Partial<StartBet> {
+  if (noOddsSaid(body) || noOddsSaid(tagged)) return { odds: false };
+  const oddsDollars = oddsDollarsIn(tagged);
+  return oddsDollars ? { odds: true, oddsDollars } : { odds: true };
+}
+
 function booked(book: MoneyBook, kind: string, n?: number): number | undefined {
   if (n != null && book.byKey.has(`${kind}:${n}`)) return book.byKey.get(`${kind}:${n}`);
   if (book.flat.has(kind)) return book.flat.get(kind);
@@ -616,8 +636,11 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       sawMolly = true;
       pass = true;
       const dollars = booked(money, "pass");
-      pushBet(comeout, "pass", "comeout", { odds: true, dollars });
-      pushBet(point, "come", "point", { odds: true, dollars: booked(money, "come") ?? dollars });
+      pushBet(comeout, "pass", "comeout", { ...lineOddsExtra(tagged, body), dollars });
+      pushBet(point, "come", "point", {
+        ...lineOddsExtra(tagged, body),
+        dollars: booked(money, "come") ?? dollars,
+      });
       madeBet = true;
     }
 
@@ -638,7 +661,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     const right =
       has(betText, /\b(pass\s+line|pass\s+and\s+odds|pass\s+with\s+odds)\b/) ||
       (has(betText, /\bpass\b/) && !has(betText, /\bdon't\b|\bdont\b/) && !has(betText, /\bpress\b/));
-    const come = has(betText, /\bcome\s+bets?\b/) || has(betText, /\bcome\s+with\s+odds\b/);
+    const come =
+      has(betText, /\bcome\s+bets?\b/) ||
+      has(betText, /\bcome\s+with\s+odds\b/) ||
+      (has(betText, /\bcome\b/) && !has(betText, /\bcome\s*out\b/));
 
     const dest = phase === "comeout" ? comeout : point;
     if (clauseField) {
@@ -649,14 +675,14 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     if (dark) {
       dont = true;
       pushBet(comeout, "dont", "comeout", {
-        odds: true,
+        ...lineOddsExtra(tagged, body),
         dollars: booked(money, "dont"),
       });
       madeBet = true;
     } else if (right) {
       pass = true;
       pushBet(comeout, "pass", "comeout", {
-        odds: true,
+        ...lineOddsExtra(tagged, body),
         dollars: booked(money, "pass"),
       });
       madeBet = true;
@@ -699,7 +725,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     }
     if (come && !sawMolly) {
       pushBet(point, "come", "point", {
-        odds: wantOdds || !has(betText, /\bno odds\b/),
+        ...(wantOdds || !noOddsSaid(betText) ? lineOddsExtra(tagged, body) : { odds: false }),
         dollars: booked(money, "come"),
       });
       madeBet = true;

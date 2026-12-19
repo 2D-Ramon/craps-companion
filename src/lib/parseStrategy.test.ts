@@ -391,4 +391,39 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /come, hard \(4,6,8,10\)/);
   assert.match(src, /Never treat a dollar amount as a box/);
   assert.match(src, /unparsed/);
+  assert.match(src, /oddsDollars/);
+});
+
+test("spoken and typed odds amounts stay on the odds, not the flat", () => {
+  const pass = parseStrategyText("pass line $10 with $20 odds");
+  assert.equal(pass.comeout[0]?.kind, "pass");
+  assert.equal(pass.comeout[0]?.dollars, 10);
+  assert.equal(pass.comeout[0]?.odds, true);
+  assert.equal(pass.comeout[0]?.oddsDollars, 20);
+  assert.equal(pass.unparsed.length, 0);
+
+  const come = parseStrategyText("come $10 with $15 odds");
+  assert.equal(come.point[0]?.kind, "come");
+  assert.equal(come.point[0]?.dollars, 10);
+  assert.equal(come.point[0]?.odds, true);
+  assert.equal(come.point[0]?.oddsDollars, 15);
+
+  const dont = parseStrategyText("don't pass $10 with $30 odds");
+  assert.equal(dont.comeout[0]?.kind, "dont");
+  assert.equal(dont.comeout[0]?.dollars, 10);
+  assert.equal(dont.comeout[0]?.odds, true);
+  assert.equal(dont.comeout[0]?.oddsDollars, 30);
+
+  const max = parseStrategyText("pass line $10 with max odds");
+  assert.equal(max.comeout[0]?.dollars, 10);
+  assert.equal(max.comeout[0]?.odds, true);
+  assert.equal(max.comeout[0]?.oddsDollars, undefined);
+
+  const spoken = parseStrategyText("pass line 10 dollars with 20 dollars odds");
+  assert.equal(spoken.comeout[0]?.dollars, 10);
+  assert.equal(spoken.comeout[0]?.oddsDollars, 20);
+
+  const none = parseStrategyText("pass line $10 with no odds");
+  assert.equal(none.comeout[0]?.odds, false);
+  assert.equal(none.comeout[0]?.oddsDollars, undefined);
 });

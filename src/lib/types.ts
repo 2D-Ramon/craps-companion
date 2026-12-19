@@ -53,6 +53,11 @@ export type StartBet = {
   units: number;
   /** Exact dollar wager. If set, this is what goes on the table. */
   dollars?: number;
+  /**
+   * Exact odds wager. With `odds: true`, a missing amount still means max odds
+   * so older saved strategies keep their current behavior.
+   */
+  oddsDollars?: number;
 };
 
 export type WhenKind =
