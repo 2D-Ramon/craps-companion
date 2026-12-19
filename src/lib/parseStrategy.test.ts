@@ -690,6 +690,44 @@ test("a roll trigger stays a roll rule when a point condition is also named", ()
   assert.equal(p.unparsed.length, 0);
 });
 
+test("trailing point conditions joined by comma or and keep each bet's own points", () => {
+  const comma = parseStrategyText(
+    "Place $12 on 6 when the point is 4 or 10, place $12 on 8 when the point is 6",
+  );
+  assert.deepEqual(
+    comma.point.map((b) => [b.number, b.dollars, b.onPoints]),
+    [
+      [6, 12, [4, 10]],
+      [8, 12, [6]],
+    ],
+  );
+  assert.equal(comma.unparsed.length, 0);
+
+  const andPlace = parseStrategyText(
+    "Place $12 on 6 when the point is 4 or 10 and place $12 on 8 when the point is 6",
+  );
+  assert.deepEqual(
+    andPlace.point.map((b) => [b.number, b.dollars, b.onPoints]),
+    [
+      [6, 12, [4, 10]],
+      [8, 12, [6]],
+    ],
+  );
+  assert.equal(andPlace.unparsed.length, 0);
+
+  const leading = parseStrategyText(
+    "When the point is 4 or 10, place $12 on 6 and place $12 on 8 when the point is 6",
+  );
+  assert.deepEqual(
+    leading.point.map((b) => [b.number, b.dollars, b.onPoints]),
+    [
+      [6, 12, [4, 10]],
+      [8, 12, [6]],
+    ],
+  );
+  assert.equal(leading.unparsed.length, 0);
+});
+
 test("a hits-count rule with no named hit numbers is left unparsed", () => {
   const p = parseStrategyText("After 2 hits while point is 4 or 10, put up $5 hard 6");
   assert.equal(

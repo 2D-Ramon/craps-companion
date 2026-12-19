@@ -209,10 +209,42 @@ function hasPointLanguage(t: string): boolean {
   return has(t, /\b(place|buy|lay|field|come\s+bets?|hard|insides?|across|outside|iron\s*cross)\b/);
 }
 
+const POINT_SCOPE_AHEAD =
+  /\b(?:if|when|while)\s+(?:the\s+)?point\s+is\s+(?!on\b|set\b|made\b|established\b)/i;
+const BET_OR_RULE_START =
+  /^(?:place|buy|lay|field|come|hard|pass|don'?t|put|press|power\s*press|take|pull|reset|iron|inside|across|outside|if|when|while|after|once)\b/i;
+
+function hasBetLanguage(t: string): boolean {
+  return /\b(place|buy|lay|field|come|hard|pass|don'?t|put|press|iron|inside|across|outside)\b/i.test(t);
+}
+
+/** Split a second bet/rule that carries its own trailing point condition. */
+function splitTrailingPointScopes(clause: string): string[] {
+  const parts: string[] = [];
+  const re = /\s*(?:,|\band\b)\s+/gi;
+  let start = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(clause))) {
+    const left = clause.slice(start, m.index).trim();
+    const right = clause.slice(m.index + m[0].length).trim();
+    if (!left || !right) continue;
+    if (!BET_OR_RULE_START.test(right)) continue;
+    if (!POINT_SCOPE_AHEAD.test(right)) continue;
+    // Keep a leading "when the point is …, place …" together.
+    if (POINT_SCOPE_AHEAD.test(left) && !hasBetLanguage(left)) continue;
+    parts.push(left);
+    start = m.index + m[0].length;
+  }
+  const tail = clause.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts.length ? parts : [clause];
+}
+
 function splitClauses(t: string): string[] {
   return t
     .split(/\s*(?:\.\s*|;\s*|\bthen\b|\band\s+(?=(?:if|when|while)\b))\s*/i)
     .flatMap((part) => part.split(/\s*,\s*(?=\b(?:if|after|once|when|while)\b)/i))
+    .flatMap((part) => splitTrailingPointScopes(part))
     .map((s) => s.replace(/^[, ]+|[, ]+$/g, "").trim())
     .filter(Boolean);
 }
