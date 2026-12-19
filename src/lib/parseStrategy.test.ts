@@ -427,3 +427,60 @@ test("spoken and typed odds amounts stay on the odds, not the flat", () => {
   assert.equal(none.comeout[0]?.odds, false);
   assert.equal(none.comeout[0]?.oddsDollars, undefined);
 });
+
+test("three point molly keeps the flat wager separate from custom odds", () => {
+  for (const text of [
+    "three point molly $10 with $20 odds",
+    "$10 three point molly with $20 odds",
+  ]) {
+    const p = parseStrategyText(text);
+    const pass = p.comeout.find((b) => b.kind === "pass");
+    const come = p.point.find((b) => b.kind === "come");
+    assert.equal(pass?.dollars, 10, text);
+    assert.equal(pass?.odds, true, text);
+    assert.equal(pass?.oddsDollars, 20, text);
+    assert.equal(come?.dollars, 10, text);
+    assert.equal(come?.odds, true, text);
+    assert.equal(come?.oddsDollars, 20, text);
+  }
+
+  const oddsOnly = parseStrategyText("three point molly with $20 odds");
+  const pass = oddsOnly.comeout.find((b) => b.kind === "pass");
+  const come = oddsOnly.point.find((b) => b.kind === "come");
+  assert.equal(pass?.dollars, undefined);
+  assert.equal(pass?.odds, true);
+  assert.equal(pass?.oddsDollars, 20);
+  assert.equal(come?.dollars, undefined);
+  assert.equal(come?.odds, true);
+  assert.equal(come?.oddsDollars, 20);
+});
+
+test("odds amounts and no-odds stay on the bet they name", () => {
+  const both = parseStrategyText("pass line $10 with $20 odds and come $10 with $15 odds");
+  assert.equal(both.comeout.find((b) => b.kind === "pass")?.dollars, 10);
+  assert.equal(both.comeout.find((b) => b.kind === "pass")?.oddsDollars, 20);
+  assert.equal(both.point.find((b) => b.kind === "come")?.dollars, 10);
+  assert.equal(both.point.find((b) => b.kind === "come")?.odds, true);
+  assert.equal(both.point.find((b) => b.kind === "come")?.oddsDollars, 15);
+
+  const flipped = parseStrategyText("come $10 with $15 odds and pass line $10 with $20 odds");
+  assert.equal(flipped.point.find((b) => b.kind === "come")?.dollars, 10);
+  assert.equal(flipped.point.find((b) => b.kind === "come")?.oddsDollars, 15);
+  assert.equal(flipped.comeout.find((b) => b.kind === "pass")?.dollars, 10);
+  assert.equal(flipped.comeout.find((b) => b.kind === "pass")?.oddsDollars, 20);
+
+  const maxThenCome = parseStrategyText("pass line $10 with max odds and come $10 with $15 odds");
+  assert.equal(maxThenCome.comeout.find((b) => b.kind === "pass")?.dollars, 10);
+  assert.equal(maxThenCome.comeout.find((b) => b.kind === "pass")?.odds, true);
+  assert.equal(maxThenCome.comeout.find((b) => b.kind === "pass")?.oddsDollars, undefined);
+  assert.equal(maxThenCome.point.find((b) => b.kind === "come")?.dollars, 10);
+  assert.equal(maxThenCome.point.find((b) => b.kind === "come")?.odds, true);
+  assert.equal(maxThenCome.point.find((b) => b.kind === "come")?.oddsDollars, 15);
+
+  const mixed = parseStrategyText("pass line $10 no odds and come $10 with $15 odds");
+  assert.equal(mixed.comeout.find((b) => b.kind === "pass")?.dollars, 10);
+  assert.equal(mixed.comeout.find((b) => b.kind === "pass")?.odds, false);
+  assert.equal(mixed.point.find((b) => b.kind === "come")?.dollars, 10);
+  assert.equal(mixed.point.find((b) => b.kind === "come")?.odds, true);
+  assert.equal(mixed.point.find((b) => b.kind === "come")?.oddsDollars, 15);
+});
