@@ -4,15 +4,19 @@ import type {
   Box,
   CustomStrategy,
   HardWay,
+  OddsByPoint,
+  OddsPair,
   StartBet,
   StrategyAction,
   StrategyRule,
   StrategyWhen,
 } from "./types";
 import {
+  cleanOddsByPoint,
   emptyCustom,
   isHardWay,
   migrateCustom,
+  oddsPairFor,
   rid,
   startBet,
 } from "./strategyEngine";
@@ -403,6 +407,7 @@ function pushBet(
   if (existing) {
     if (extra.dollars && !existing.dollars) existing.dollars = extra.dollars;
     if (extra.oddsDollars && !existing.oddsDollars) existing.oddsDollars = extra.oddsDollars;
+    if (extra.oddsByPoint && !existing.oddsByPoint) existing.oddsByPoint = extra.oddsByPoint;
     if (extra.odds === false) existing.odds = false;
     return;
   }
@@ -559,6 +564,60 @@ function oddsDollarsIn(tagged: string): number | undefined {
   return n > 0 ? n : undefined;
 }
 
+const PAIR_SRC = [
+  "(?:4|four)\\s*(?:/|and|&)\\s*(?:10|ten)",
+  "(?:10|ten)\\s*(?:/|and|&)\\s*(?:4|four)",
+  "(?:5|five)\\s*(?:/|and|&)\\s*(?:9|nine)",
+  "(?:9|nine)\\s*(?:/|and|&)\\s*(?:5|five)",
+  "(?:6|six)\\s*(?:/|and|&)\\s*(?:8|eight)",
+  "(?:8|eight)\\s*(?:/|and|&)\\s*(?:6|six)",
+].join("|");
+
+function pairFromPhrase(text: string): OddsPair | null {
+  const nums = numbersIn(text).filter(isBox);
+  if (nums.length === 1) return oddsPairFor(nums[0]);
+  if (nums.length !== 2) return null;
+  const a = oddsPairFor(nums[0]);
+  return a === oddsPairFor(nums[1]) ? a : null;
+}
+
+function rememberPair(into: OddsByPoint, pair: OddsPair | null, amount: number) {
+  if (!pair || !(amount > 0)) return;
+  into[pair] = amount;
+}
+
+/**
+ * Pull by-point odds out of one clause or bet segment.
+ * "$20 odds on 4 and 10, $30 on 5 and 9" becomes pair amounts, and those
+ * numbers are stripped so they cannot turn into Place 4 / Place 10.
+ * Continuation amounts stay on the same odds run so they do not jump to a later bet.
+ */
+export function extractByPointOdds(tagged: string): { rest: string; oddsByPoint: OddsByPoint | null } {
+  const pair = `(${PAIR_SRC})`;
+  const found: OddsByPoint = {};
+  const run = new RegExp(
+    `(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}(?:\\s*,\\s*«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair})*`,
+    "gi",
+  );
+  const rest = tagged.replace(run, (all) => {
+    const first = all.match(
+      new RegExp(`(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}`, "i"),
+    );
+    if (first) rememberPair(found, pairFromPhrase(first[3] ?? ""), Number(first[1] || first[2] || 0));
+    const more = new RegExp(`«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair}`, "gi");
+    let extra: RegExpExecArray | null;
+    while ((extra = more.exec(all))) {
+      rememberPair(found, pairFromPhrase(extra[2] ?? ""), Number(extra[1] ?? 0));
+    }
+    return " ";
+  });
+  if (!Object.keys(found).length) return { rest: tagged, oddsByPoint: null };
+  return {
+    rest: rest.replace(/\s+/g, " ").trim(),
+    oddsByPoint: cleanOddsByPoint(found) ?? {},
+  };
+}
+
 /** Slice one clause into the same bet segments money booking uses. */
 function betSegments(tagged: string): { kind: string; text: string }[] {
   const specs: { re: RegExp; kind: string }[] = [
@@ -591,8 +650,9 @@ function segmentFor(tagged: string, kind: string): string {
   return betSegments(tagged).find((s) => s.kind === kind)?.text ?? tagged;
 }
 
-function lineOddsExtra(segment: string): Partial<StartBet> {
+function lineOddsExtra(segment: string, oddsByPoint?: OddsByPoint | null): Partial<StartBet> {
   if (noOddsSaid(segment)) return { odds: false };
+  if (oddsByPoint) return { odds: true, oddsByPoint };
   const oddsDollars = oddsDollarsIn(segment);
   return oddsDollars ? { odds: true, oddsDollars } : { odds: true };
 }
@@ -654,8 +714,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
   for (const clause of splitClauses(text)) {
     const tagged = tagAmounts(clause, amounts, cursor);
     const display = tagged.replace(/«(\d+)»/g, (_a, n: string) => `$${n}`);
-    const money = bookMoney(tagged);
-    const bound = bindAmounts(tagged);
+    const clauseOdds = extractByPointOdds(tagged);
+    const spoken = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
+    const money = bookMoney(spoken);
+    const bound = bindAmounts(spoken);
     const body = bound.text;
     const explicit = phaseOf(body);
     const phase: BetPhase =
@@ -673,7 +735,8 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       sawMolly = true;
       pass = true;
       const dollars = booked(money, "pass") ?? booked(money, "molly");
-      const mollyOdds = lineOddsExtra(segmentFor(tagged, "molly"));
+      const mollySeg = extractByPointOdds(segmentFor(tagged, "molly"));
+      const mollyOdds = lineOddsExtra(mollySeg.rest, mollySeg.oddsByPoint ?? clauseOdds.oddsByPoint);
       pushBet(comeout, "pass", "comeout", { ...mollyOdds, dollars });
       pushBet(point, "come", "point", {
         ...mollyOdds,
@@ -712,15 +775,17 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     }
     if (dark) {
       dont = true;
+      const dontOdds = extractByPointOdds(segmentFor(tagged, "dont"));
       pushBet(comeout, "dont", "comeout", {
-        ...lineOddsExtra(segmentFor(tagged, "dont")),
+        ...lineOddsExtra(dontOdds.rest, dontOdds.oddsByPoint ?? clauseOdds.oddsByPoint),
         dollars: booked(money, "dont"),
       });
       madeBet = true;
     } else if (right) {
       pass = true;
+      const passOdds = extractByPointOdds(segmentFor(tagged, "pass"));
       pushBet(comeout, "pass", "comeout", {
-        ...lineOddsExtra(segmentFor(tagged, "pass")),
+        ...lineOddsExtra(passOdds.rest, passOdds.oddsByPoint),
         dollars: booked(money, "pass"),
       });
       madeBet = true;
@@ -762,12 +827,33 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       madeBet = true;
     }
     if (come && !sawMolly) {
-      const comeSeg = segmentFor(tagged, "come");
+      const comeSeg = extractByPointOdds(segmentFor(tagged, "come"));
       pushBet(point, "come", "point", {
-        ...(noOddsSaid(comeSeg) ? { odds: false } : lineOddsExtra(comeSeg)),
+        ...(noOddsSaid(comeSeg.rest) ? { odds: false } : lineOddsExtra(comeSeg.rest, comeSeg.oddsByPoint)),
         dollars: booked(money, "come"),
       });
       madeBet = true;
+    }
+
+    if (clauseOdds.oddsByPoint) {
+      const named = [...comeout, ...point].find(
+        (b) => (b.kind === "pass" || b.kind === "dont" || b.kind === "come") && b.oddsByPoint,
+      );
+      if (!named) {
+        const host =
+          [...comeout, ...point].find((b) => b.kind === "dont") ??
+          [...comeout, ...point].find((b) => b.kind === "pass") ??
+          [...comeout, ...point].find((b) => b.kind === "come");
+        if (host) {
+          host.odds = true;
+          host.oddsByPoint = clauseOdds.oddsByPoint;
+          host.oddsDollars = undefined;
+        } else {
+          pass = true;
+          pushBet(comeout, "pass", "comeout", { odds: true, oddsByPoint: clauseOdds.oddsByPoint });
+        }
+        madeBet = true;
+      }
     }
 
     if (split.unsupported && split.rule) {

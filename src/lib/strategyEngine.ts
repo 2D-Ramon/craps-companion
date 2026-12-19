@@ -5,6 +5,8 @@ import type {
   Box,
   CustomStrategy,
   HardWay,
+  OddsByPoint,
+  OddsPair,
   OpenBets,
   Puck,
   Roll,
@@ -50,9 +52,32 @@ export function emptyCustom(name = ""): Omit<CustomStrategy, "id" | "createdAt">
   };
 }
 
+export function oddsPairFor(point: Box): OddsPair {
+  if (point === 4 || point === 10) return "4/10";
+  if (point === 5 || point === 9) return "5/9";
+  return "6/8";
+}
+
+/** Keep only real pair amounts. Missing or 0 stays empty so that pair takes no odds. */
+export function cleanOddsByPoint(raw: unknown): OddsByPoint | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = raw as Record<string, unknown>;
+  const next: OddsByPoint = {};
+  for (const key of ["4/10", "5/9", "6/8"] as OddsPair[]) {
+    const n = Number(src[key]);
+    if (Number.isFinite(n) && n > 0) next[key] = Math.round(n);
+  }
+  return next;
+}
+
+function cleanStartBet(b: StartBet): StartBet {
+  if (b.oddsByPoint == null) return b;
+  return { ...b, oddsByPoint: cleanOddsByPoint(b.oddsByPoint) ?? {} };
+}
+
 export function migrateCustom(c: CustomStrategy): CustomStrategy {
-  const comeout = Array.isArray(c.comeout) ? c.comeout : [];
-  const point = Array.isArray(c.point) ? c.point : [];
+  const comeout = Array.isArray(c.comeout) ? c.comeout.map(cleanStartBet) : [];
+  const point = Array.isArray(c.point) ? c.point.map(cleanStartBet) : [];
   const rules = Array.isArray(c.rules) ? c.rules : [];
   const instructions = Array.isArray(c.instructions) ? c.instructions : [];
   if (comeout.length || point.length) {
@@ -95,6 +120,7 @@ export function startBet(
     units: extra.units ?? 1,
     dollars: extra.dollars,
     oddsDollars: extra.oddsDollars,
+    oddsByPoint: extra.oddsByPoint != null ? cleanOddsByPoint(extra.oddsByPoint) ?? {} : undefined,
     number: extra.number,
   };
 }
@@ -102,18 +128,26 @@ export function startBet(
 /**
  * Odds chips for one line or come flat.
  * `odds: false` is no odds. `odds: true` with no dollar amount is max odds.
+ * By-point mode uses the pair for this point; blank or 0 means no odds.
  * A custom amount is capped by table max and, when cash is known, by the pocket.
  */
 export function oddsStake(
-  bet: Pick<StartBet, "odds" | "oddsDollars"> | undefined,
+  bet: Pick<StartBet, "odds" | "oddsDollars" | "oddsByPoint" | "kind"> | undefined,
   flat: number,
   point: Box,
   table: TableRules,
   available?: number,
 ): number {
   if (!bet?.odds || flat <= 0) return 0;
-  const max = maxOddsAmount(flat, point, table);
-  let want = bet.oddsDollars && bet.oddsDollars > 0 ? Math.round(bet.oddsDollars) : max;
+  const laying = bet.kind === "dont";
+  const max = maxOddsAmount(flat, point, table, laying);
+  let want: number;
+  if (bet.oddsByPoint) {
+    const named = bet.oddsByPoint[oddsPairFor(point)];
+    want = named && named > 0 ? Math.round(named) : 0;
+  } else {
+    want = bet.oddsDollars && bet.oddsDollars > 0 ? Math.round(bet.oddsDollars) : max;
+  }
   want = Math.min(want, max);
   if (available != null) want = Math.min(want, Math.max(0, Math.floor(available)));
   return want > 0 ? want : 0;
@@ -606,7 +640,7 @@ function maintainLineOdds(
   cash?: number,
 ) {
   let left = cash;
-  const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true } : undefined);
+  const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true, kind: "pass" as const } : undefined);
   if (next.pass) {
     if (!passBet?.odds) next.passOdds = 0;
     else if (!(next.passOdds > 0)) {
@@ -616,7 +650,7 @@ function maintainLineOdds(
   } else {
     next.passOdds = 0;
   }
-  const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true } : undefined);
+  const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true, kind: "dont" as const } : undefined);
   if (next.dont) {
     if (!dontBet?.odds) next.dontOdds = 0;
     else if (!(next.dontOdds > 0)) {

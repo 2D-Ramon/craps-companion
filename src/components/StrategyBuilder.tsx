@@ -22,12 +22,20 @@ import type {
   Box,
   CustomStrategy,
   HardWay,
+  OddsByPoint,
+  OddsPair,
   StartBet,
   StrategyAction,
   StrategyId,
   StrategyRule,
   WhenKind,
 } from "@/lib/types";
+
+const ODDS_PAIRS: { key: OddsPair; label: string }[] = [
+  { key: "4/10", label: "4/10" },
+  { key: "5/9", label: "5/9" },
+  { key: "6/8", label: "6/8" },
+];
 
 function OddsDollarsInput({
   value,
@@ -75,6 +83,102 @@ function OddsDollarsInput({
       className="w-16 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
     />
   );
+}
+
+function PairOddsInput({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value?: number;
+  onCommit: (n: number | undefined) => void;
+}) {
+  const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
+  const [focused, setFocused] = useState(false);
+  const shown = focused ? raw : value && value > 0 ? String(value) : "";
+  return (
+    <label className="min-w-0 flex flex-col gap-1 text-xs">
+      <span className="text-muted">{label}</span>
+      <span className="flex items-center gap-1">
+        $
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="None"
+          aria-label={`${label} odds dollars, blank or 0 for no odds`}
+          value={shown}
+          onPointerDown={(e) => e.stopPropagation()}
+          onFocus={() => {
+            setFocused(true);
+            setRaw(value && value > 0 ? String(value) : "");
+          }}
+          onChange={(e) => {
+            const v = e.target.value.replace(/[^0-9]/g, "");
+            setRaw(v);
+            if (v === "" || v === "0") onCommit(undefined);
+            else {
+              const n = Number(v);
+              if (Number.isFinite(n) && n >= 1) onCommit(n);
+            }
+          }}
+          onBlur={() => {
+            setFocused(false);
+            if (raw === "" || raw === "0") onCommit(undefined);
+            else {
+              const n = Number(raw);
+              onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
+            }
+          }}
+          className="w-full min-w-0 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
+        />
+      </span>
+    </label>
+  );
+}
+
+function OddsModeSwitch({
+  byPoint,
+  onFlat,
+  onByPoint,
+}: {
+  byPoint: boolean;
+  onFlat: () => void;
+  onByPoint: () => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-1 w-full" role="group" aria-label="Odds amount mode">
+      <button
+        type="button"
+        onClick={onFlat}
+        className={`h-11 rounded-lg border text-sm font-semibold ${
+          byPoint ? "border-gold/30 bg-black/30" : "border-gold bg-gold text-felt-deep"
+        }`}
+      >
+        $
+      </button>
+      <button
+        type="button"
+        onClick={onByPoint}
+        className={`h-11 rounded-lg border text-sm font-semibold ${
+          byPoint ? "border-gold bg-gold text-felt-deep" : "border-gold/30 bg-black/30"
+        }`}
+      >
+        By point
+      </button>
+    </div>
+  );
+}
+
+function setPairAmount(current: OddsByPoint | undefined, pair: OddsPair, amount: number | undefined): OddsByPoint {
+  const next: OddsByPoint = { ...(current ?? {}) };
+  if (amount && amount > 0) next[pair] = amount;
+  else delete next[pair];
+  return next;
 }
 
 function DollarsInput({
@@ -742,6 +846,7 @@ function BetSection({
                                 ...x,
                                 odds: e.target.checked,
                                 oddsDollars: e.target.checked ? x.oddsDollars : undefined,
+                                oddsByPoint: e.target.checked ? x.oddsByPoint : undefined,
                               }
                             : x,
                         ),
@@ -752,17 +857,71 @@ function BetSection({
                 </label>
               )}
               {(b.kind === "pass" || b.kind === "dont" || b.kind === "come") && b.odds && (
-                <label className="flex items-center gap-1 relative z-10">
-                  $
-                  <OddsDollarsInput
-                    value={b.oddsDollars}
-                    onCommit={(n) =>
+                <div className="w-full basis-full space-y-2">
+                  <OddsModeSwitch
+                    byPoint={b.oddsByPoint != null}
+                    onFlat={() =>
                       setList(
-                        list.map((x) => (x.id === b.id ? { ...x, odds: true, oddsDollars: n } : x)),
+                        list.map((x) =>
+                          x.id === b.id ? { ...x, odds: true, oddsByPoint: undefined } : x,
+                        ),
+                      )
+                    }
+                    onByPoint={() =>
+                      setList(
+                        list.map((x) =>
+                          x.id === b.id
+                            ? { ...x, odds: true, oddsDollars: undefined, oddsByPoint: x.oddsByPoint ?? {} }
+                            : x,
+                        ),
                       )
                     }
                   />
-                </label>
+                  {b.oddsByPoint != null ? (
+                    <div className="space-y-1">
+                      <div className="grid grid-cols-3 gap-1 w-full">
+                        {ODDS_PAIRS.map((pair) => (
+                          <PairOddsInput
+                            key={`${b.id}-${pair.key}`}
+                            label={pair.label}
+                            value={b.oddsByPoint?.[pair.key]}
+                            onCommit={(n) =>
+                              setList(
+                                list.map((x) =>
+                                  x.id === b.id
+                                    ? {
+                                        ...x,
+                                        odds: true,
+                                        oddsDollars: undefined,
+                                        oddsByPoint: setPairAmount(x.oddsByPoint, pair.key, n),
+                                      }
+                                    : x,
+                                ),
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted">Blank or 0 means no odds on those points.</p>
+                    </div>
+                  ) : (
+                    <label className="flex items-center gap-1 relative z-10">
+                      $
+                      <OddsDollarsInput
+                        value={b.oddsDollars}
+                        onCommit={(n) =>
+                          setList(
+                            list.map((x) =>
+                              x.id === b.id
+                                ? { ...x, odds: true, oddsDollars: n, oddsByPoint: undefined }
+                                : x,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
               )}
               {(b.kind === "place" || b.kind === "buy" || b.kind === "lay" || b.kind === "hard") && (
                 <label className="flex items-center gap-1">

@@ -392,6 +392,55 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /Never treat a dollar amount as a box/);
   assert.match(src, /unparsed/);
   assert.match(src, /oddsDollars/);
+  assert.match(src, /oddsByPoint/);
+});
+
+test("by-point odds phrases stay on the named bet and do not become place bets", () => {
+  const dont = parseStrategyText(
+    "don't pass $10 with $20 odds on 4 and 10, $30 on 5 and 9, $24 on 6 and 8",
+  );
+  assert.equal(dont.comeout[0]?.kind, "dont");
+  assert.equal(dont.comeout[0]?.dollars, 10);
+  assert.deepEqual(dont.comeout[0]?.oddsByPoint, { "4/10": 20, "5/9": 30, "6/8": 24 });
+  assert.equal(dont.comeout[0]?.oddsDollars, undefined);
+  assert.equal(dont.point.some((b) => b.kind === "place"), false);
+  assert.equal(dont.place.length, 0);
+  assert.equal(dont.unparsed.length, 0);
+
+  const pass = parseStrategyText("pass line $10 with $20 odds on 4/10, $30 on 5/9");
+  assert.equal(pass.comeout[0]?.kind, "pass");
+  assert.equal(pass.comeout[0]?.dollars, 10);
+  assert.deepEqual(pass.comeout[0]?.oddsByPoint, { "4/10": 20, "5/9": 30 });
+  assert.equal(pass.comeout[0]?.oddsByPoint?.["6/8"], undefined);
+  assert.equal(pass.point.some((b) => b.kind === "place"), false);
+
+  const come = parseStrategyText("come $10 with $20 odds on 4/10");
+  assert.equal(come.point[0]?.kind, "come");
+  assert.equal(come.point[0]?.dollars, 10);
+  assert.deepEqual(come.point[0]?.oddsByPoint, { "4/10": 20 });
+  assert.equal(come.point.some((b) => b.kind === "place"), false);
+
+  const slash = parseStrategyText("$20 odds on 4/10");
+  assert.deepEqual(slash.comeout[0]?.oddsByPoint, { "4/10": 20 });
+  assert.equal(slash.point.some((b) => b.kind === "place"), false);
+
+  const spoken = parseStrategyText("odds $20 on 6 and 8");
+  assert.deepEqual(spoken.comeout[0]?.oddsByPoint, { "6/8": 20 });
+  assert.equal(spoken.point.some((b) => b.kind === "place" && (b.number === 6 || b.number === 8)), false);
+  assert.equal(spoken.place.includes(6) || spoken.place.includes(8), false);
+
+  const leak = parseStrategyText("don't pass $10 with $20 odds on 4 and 10");
+  assert.equal(leak.point.some((b) => b.kind === "place"), false);
+  assert.equal(leak.comeout.some((b) => b.kind === "place"), false);
+
+  const both = parseStrategyText(
+    "pass line $10 with $20 odds on 4/10 and come $10 with $30 odds on 5/9",
+  );
+  assert.deepEqual(both.comeout.find((b) => b.kind === "pass")?.oddsByPoint, { "4/10": 20 });
+  assert.deepEqual(both.point.find((b) => b.kind === "come")?.oddsByPoint, { "5/9": 30 });
+  assert.equal(both.comeout.find((b) => b.kind === "pass")?.oddsByPoint?.["5/9"], undefined);
+  assert.equal(both.point.find((b) => b.kind === "come")?.oddsByPoint?.["4/10"], undefined);
+  assert.equal(both.point.some((b) => b.kind === "place"), false);
 });
 
 test("spoken and typed odds amounts stay on the odds, not the flat", () => {

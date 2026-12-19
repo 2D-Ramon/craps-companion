@@ -51,10 +51,23 @@ export function oddsMultiple(point: Box, table: TableRules): number {
   return 5;
 }
 
-/** Table max odds on this flat, in dollars. */
-export function maxOddsAmount(flat: number, point: Box, table: TableRules): number {
+/**
+ * Table max odds on this flat, in dollars.
+ * Take odds use the table multiple (3-4-5x by point, or 1x / 10x / 100x).
+ * Don't Pass lay odds use twice that multiple so the win matches take odds:
+ * 6x the line on a 3-4-5x table, 2x on 1x, 20x on 10x, 200x on 100x.
+ */
+export function maxOddsAmount(
+  flat: number,
+  point: Box,
+  table: TableRules,
+  laying = false,
+): number {
   if (flat <= 0) return 0;
-  return flat * oddsMultiple(point, table);
+  const take = oddsMultiple(point, table);
+  if (!laying) return flat * take;
+  if (table.odds === "3-4-5x") return flat * 6;
+  return flat * take * 2;
 }
 
 export function passOddsPays(point: Box, amount: number): number {
@@ -333,7 +346,7 @@ export function settle(
         note(marks, "passOdds", "odds", next.passOdds);
       }
       if (bets.dont && !bets.dontOdds) {
-        next.dontOdds = bets.dont * mult;
+        next.dontOdds = maxOddsAmount(bets.dont, point, table, true);
         note(marks, "dontOdds", "odds", next.dontOdds);
       }
     }

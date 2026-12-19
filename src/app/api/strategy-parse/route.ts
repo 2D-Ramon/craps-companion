@@ -4,7 +4,7 @@ import {
   normalizeParsed,
   parseInstructions,
 } from "@/lib/parseStrategy";
-import { rid, startBet } from "@/lib/strategyEngine";
+import { cleanOddsByPoint, rid, startBet } from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -21,6 +21,7 @@ dollars: the wager. "$10", "12 dollars", and "5 bucks" are dollars on that bet. 
 workingComeout: true only if they say the bet stays working on the come-out.
 odds: true on pass, don't pass, and come when they want odds.
 oddsDollars: the exact odds wager when they name one. "$10 with $20 odds" is dollars 10 and oddsDollars 20. "max odds" or odds with no dollar amount leaves oddsDollars out, which means max odds. "no odds" is odds false.
+oddsByPoint: paired odds by the point. Use keys "4/10", "5/9", and "6/8". "$20 odds on 4 and 10, $30 on 5 and 9" is oddsByPoint {"4/10":20,"5/9":30}. A missing or 0 pair means no odds on those points. Never turn odds-on-point numbers into place, buy, or lay bets. Keep each bet's by-point odds on that bet only.
 
 Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
 Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
@@ -64,8 +65,21 @@ function hydrateBets(raw: unknown): StartBet[] {
       dollars: b.dollars != null ? Number(b.dollars) : undefined,
       oddsDollars:
         b.oddsDollars != null && Number(b.oddsDollars) > 0 ? Number(b.oddsDollars) : undefined,
+      oddsByPoint: b.oddsByPoint != null ? cleanOddsByPoint(b.oddsByPoint) ?? {} : undefined,
     }),
   );
+}
+
+function withFallbackOdds(ai: StartBet[], local: StartBet[]): StartBet[] {
+  return ai.map((bet) => {
+    const match = local.find((b) => b.kind === bet.kind && b.number === bet.number);
+    if (!match) return bet;
+    return {
+      ...bet,
+      oddsDollars: bet.oddsDollars ?? match.oddsDollars,
+      oddsByPoint: bet.oddsByPoint ?? match.oddsByPoint,
+    };
+  });
 }
 
 function hydrateRules(raw: unknown): StrategyRule[] {
@@ -163,8 +177,8 @@ export async function POST(req: Request) {
     const aiUnparsed = Array.isArray(parsed.unparsed)
       ? parsed.unparsed.map((s) => String(s).trim()).filter(Boolean)
       : [];
-    const comeout = hydrateBets(parsed.comeout);
-    const point = hydrateBets(parsed.point);
+    const comeout = withFallbackOdds(hydrateBets(parsed.comeout), fallback.comeout);
+    const point = withFallbackOdds(hydrateBets(parsed.point), fallback.point);
     const rules = hydrateRules(parsed.rules);
     const merged = mergeParsed(fallback, {
       ...normalizeParsed({
