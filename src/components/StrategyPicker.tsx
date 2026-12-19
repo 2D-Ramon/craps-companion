@@ -25,9 +25,12 @@ export function StrategyPicker({
 }) {
   const { customStrategies, deleteCustom } = useStore();
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = customStrategies.find((c) => c.id === editingId) ?? null;
 
-  function setBuilder(next: boolean) {
+  function setBuilder(next: boolean, editId: string | null = null) {
     setOpen(next);
+    setEditingId(next ? editId : null);
     onEditingChange?.(next);
   }
 
@@ -49,16 +52,25 @@ export function StrategyPicker({
                 <div className="font-semibold">{c.name}</div>
                 <div className="text-xs text-muted">{describeCustom(c)}</div>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (value === c.id) onChange("place-68");
-                  deleteCustom(c.id);
-                }}
-                className="mt-2 text-xs text-danger"
-              >
-                Delete
-              </button>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBuilder(true, c.id)}
+                  className="h-11 rounded-lg border border-gold/40 text-gold text-sm font-semibold"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (value === c.id) onChange("place-68");
+                    deleteCustom(c.id);
+                  }}
+                  className="h-11 rounded-lg border border-danger/40 text-danger text-sm font-semibold"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -73,7 +85,9 @@ export function StrategyPicker({
         </button>
       ) : (
         <StrategyBuilder
+          key={editing?.id ?? "new"}
           tableMin={tableMin}
+          editing={editing}
           onCancel={() => setBuilder(false)}
           onSaved={(id) => {
             onChange(id);

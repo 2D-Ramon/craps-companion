@@ -62,7 +62,7 @@ function play(
     const before = snapshotBets(bets);
     const puckBefore = puck;
     const r = roll(total);
-    const settled = settle(bets, puck, r, table);
+    const settled = settle(bets, puck, r, table, !custom);
     const stepped = betsAfterRoll(
       id,
       settled.bets,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { parseInstructions } from "@/lib/parseStrategy";
+import { draftFromCustom, parseInstructions } from "@/lib/parseStrategy";
 import {
   ACTION_OPTIONS,
   LEGACY_ACTION_OPTIONS,
@@ -28,6 +28,54 @@ import type {
   StrategyRule,
   WhenKind,
 } from "@/lib/types";
+
+function OddsDollarsInput({
+  value,
+  onCommit,
+}: {
+  value?: number;
+  onCommit: (n: number | undefined) => void;
+}) {
+  const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
+  const [focused, setFocused] = useState(false);
+  const shown = focused ? raw : value && value > 0 ? String(value) : "";
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      placeholder="Max"
+      aria-label="Odds dollars, blank for max"
+      value={shown}
+      onPointerDown={(e) => e.stopPropagation()}
+      onFocus={() => {
+        setFocused(true);
+        setRaw(value && value > 0 ? String(value) : "");
+      }}
+      onChange={(e) => {
+        const v = e.target.value.replace(/[^0-9]/g, "");
+        setRaw(v);
+        if (v === "") onCommit(undefined);
+        else {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 1) onCommit(n);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (raw === "") onCommit(undefined);
+        else {
+          const n = Number(raw);
+          onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
+        }
+      }}
+      className="w-16 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
+    />
+  );
+}
 
 function DollarsInput({
   value,
@@ -99,23 +147,26 @@ export function StrategyBuilder({
   tableMin,
   onCancel,
   onSaved,
+  editing = null,
 }: {
   tableMin: number;
   onCancel: () => void;
   onSaved: (id: StrategyId) => void;
+  editing?: CustomStrategy | null;
 }) {
   const { saveCustom } = useStore();
-  const [step, setStep] = useState<"collect" | "preview">("collect");
-  const [name, setName] = useState("");
-  const [clips, setClips] = useState<string[]>([]);
+  const seed = editing ? draftFromCustom(editing) : null;
+  const [step, setStep] = useState<"collect" | "preview">(seed ? "preview" : "collect");
+  const [name, setName] = useState(seed?.name ?? "");
+  const [clips, setClips] = useState<string[]>(seed?.instructions ?? []);
   const [clip, setClip] = useState("");
   const [interim, setInterim] = useState("");
   const [listening, setListening] = useState(false);
   const [building, setBuilding] = useState(false);
   const [err, setErr] = useState("");
-  const [comeout, setComeout] = useState<StartBet[]>([]);
-  const [point, setPoint] = useState<StartBet[]>([]);
-  const [rules, setRules] = useState<StrategyRule[]>([]);
+  const [comeout, setComeout] = useState<StartBet[]>(seed?.comeout ?? []);
+  const [point, setPoint] = useState<StartBet[]>(seed?.point ?? []);
+  const [rules, setRules] = useState<StrategyRule[]>(seed?.rules ?? []);
   const [unparsed, setUnparsed] = useState<string[]>([]);
   const wantListen = useRef(false);
   const recRef = useRef<SpeechRec | null>(null);
@@ -301,7 +352,7 @@ export function StrategyBuilder({
       setErr(problem);
       return;
     }
-    const id = saveCustom(draft);
+    const id = saveCustom(draft, editing?.id);
     onSaved(id);
   }
 
@@ -323,13 +374,14 @@ export function StrategyBuilder({
         onBack={() => setStep("collect")}
         onConfirm={confirm}
         onCancel={onCancel}
+        editing={Boolean(editing)}
       />
     );
   }
 
   return (
     <div className="mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-3">
-      <p className="font-semibold text-gold">Create a strategy</p>
+      <p className="font-semibold text-gold">{editing ? "Edit strategy" : "Create a strategy"}</p>
       <p className="text-xs text-muted">
         Say it the way you&apos;d tell the dealer. Listening stays on until you press Stop. Example: On
         come out, pass line. When the point is on, place 6 and 8. If 6 hits twice, press.
@@ -433,6 +485,7 @@ function Preview({
   onBack,
   onConfirm,
   onCancel,
+  editing = false,
 }: {
   name: string;
   setName: (v: string) => void;
@@ -449,10 +502,11 @@ function Preview({
   onBack: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  editing?: boolean;
 }) {
   return (
     <div className="mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-4">
-      <p className="font-semibold text-gold">Preview — confirm or edit</p>
+      <p className="font-semibold text-gold">{editing ? "Edit strategy" : "Preview — confirm or edit"}</p>
       <p className="text-xs text-muted">
         Come-out bets, then bets for when the point is on, then if / when. The lines read the way
         you&apos;d say them. Fix anything that came out wrong.
@@ -566,7 +620,7 @@ function Preview({
         onClick={onConfirm}
         className="w-full h-12 rounded-xl bg-gold text-felt-deep font-semibold"
       >
-        Confirm & use
+        {editing ? "Save changes" : "Confirm & use"}
       </button>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={onBack} className="h-11 rounded-lg bg-black/30 text-sm">
@@ -676,15 +730,38 @@ function BetSection({
                 />
               </label>
               {(b.kind === "pass" || b.kind === "dont" || b.kind === "come") && (
-                <label className="flex items-center gap-1">
+                <label className="flex items-center gap-1 min-h-11">
                   <input
                     type="checkbox"
                     checked={b.odds}
                     onChange={(e) =>
-                      setList(list.map((x) => (x.id === b.id ? { ...x, odds: e.target.checked } : x)))
+                      setList(
+                        list.map((x) =>
+                          x.id === b.id
+                            ? {
+                                ...x,
+                                odds: e.target.checked,
+                                oddsDollars: e.target.checked ? x.oddsDollars : undefined,
+                              }
+                            : x,
+                        ),
+                      )
                     }
                   />
                   Odds
+                </label>
+              )}
+              {(b.kind === "pass" || b.kind === "dont" || b.kind === "come") && b.odds && (
+                <label className="flex items-center gap-1 relative z-10">
+                  $
+                  <OddsDollarsInput
+                    value={b.oddsDollars}
+                    onCommit={(n) =>
+                      setList(
+                        list.map((x) => (x.id === b.id ? { ...x, odds: true, oddsDollars: n } : x)),
+                      )
+                    }
+                  />
                 </label>
               )}
               {(b.kind === "place" || b.kind === "buy" || b.kind === "lay" || b.kind === "hard") && (

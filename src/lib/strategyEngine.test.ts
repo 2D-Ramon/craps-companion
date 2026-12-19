@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { replayTable } from "./lastRoll";
 import { parseStrategyText } from "./parseStrategy";
-import { hardPays, hardRollResult, settle } from "./payouts";
+import { hardPays, hardRollResult, passOddsPays, dontOddsPays, settle, workingAmount } from "./payouts";
 import { betsAfterRoll, seedBets } from "./strategies";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
@@ -373,7 +373,7 @@ test("rule actions change the bet type they name", () => {
   });
   let bets = seedBets(resetPlan.id, table, resetPlan, true);
   bets = { ...bets, place: { ...bets.place, 6: 36 } };
-  const settled = settle(bets, { on: true, point: 4 }, roll(5), table);
+  const settled = settle(bets, { on: true, point: 4 }, roll(5), table, false);
   const stepped = betsAfterRoll(
     resetPlan.id,
     settled.bets,
@@ -385,4 +385,111 @@ test("rule actions change the bet type they name", () => {
     resetPlan,
   );
   assert.equal(stepped.bets.place[6], 12);
+});
+
+test("custom odds amounts place, pay true odds, count as working, and undo", () => {
+  const custom = plan({
+    id: "custom-odds-amt",
+    name: "Custom odds",
+    comeout: [
+      bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 }),
+    ],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: true, oddsDollars: 15 })],
+  });
+
+  const point = play(custom, [roll(6)]);
+  assert.equal(point.bets.pass, 10);
+  assert.equal(point.bets.passOdds, 20);
+  assert.equal(workingAmount(point.bets), 10 + 20 + 10);
+
+  const traveled = play(custom, [roll(6), roll(8)]);
+  assert.equal(traveled.bets.comeOn[8], 10);
+  assert.equal(traveled.bets.comeOddsOn[8], 15);
+  assert.equal(workingAmount(traveled.bets), 10 + 20 + 10 + 15 + 10);
+
+  const made = play(custom, [roll(6), roll(6)]);
+  assert.equal(passOddsPays(6, 20), 24);
+  assert.equal(made.lastNet, 10 + 24);
+  assert.equal(made.bets.passOdds, 0);
+
+  const comePaid = play(custom, [roll(6), roll(8), roll(8)]);
+  assert.equal(comePaid.lastNet, 10 + passOddsPays(8, 15));
+
+  const undone = play(custom, [roll(6)]);
+  assert.equal(undone.bets.passOdds, 20);
+  assert.equal(undone.bets.come, 10);
+  assert.equal(undone.pnl, point.pnl);
+});
+
+test("don't pass custom odds use the chosen lay amount", () => {
+  const custom = plan({
+    id: "custom-dont-odds",
+    name: "Don't custom odds",
+    comeout: [bet({ kind: "dont", phase: "comeout", dollars: 10, odds: true, oddsDollars: 30 })],
+  });
+  const point = play(custom, [roll(6)]);
+  assert.equal(point.bets.dont, 10);
+  assert.equal(point.bets.dontOdds, 30);
+  assert.equal(workingAmount(point.bets), 40);
+
+  const seven = play(custom, [roll(6), roll(7)]);
+  assert.equal(dontOddsPays(6, 30), 25);
+  assert.equal(seven.lastNet, 10 + 25);
+
+  const undone = play(custom, [roll(6)]);
+  assert.equal(undone.bets.dontOdds, 30);
+});
+
+test("odds false places none, odds true without a dollar amount still takes max", () => {
+  const none = plan({
+    id: "custom-no-odds",
+    name: "No odds",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: false })],
+  });
+  const point = play(none, [roll(6)]);
+  assert.equal(point.bets.passOdds, 0);
+  const traveled = play(none, [roll(6), roll(8)]);
+  assert.equal(traveled.bets.comeOn[8], 10);
+  assert.equal(traveled.bets.comeOddsOn[8] ?? 0, 0);
+
+  const max = plan({
+    id: "custom-max-odds",
+    name: "Max odds",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true })],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: true })],
+  });
+  const maxPoint = play(max, [roll(6)]);
+  assert.equal(maxPoint.bets.passOdds, 50);
+  const maxCome = play(max, [roll(6), roll(8)]);
+  assert.equal(maxCome.bets.comeOddsOn[8], 50);
+
+  const builtin = replayTable({ strategyId: "pass-odds", table, rolls: [roll(6)] });
+  assert.equal(builtin.bets.passOdds, 50);
+});
+
+test("custom odds cap at table max and remaining bankroll", () => {
+  const over = plan({
+    id: "custom-over-odds",
+    name: "Over max",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 80 })],
+  });
+  const capped = play(over, [roll(6)]);
+  assert.equal(capped.bets.passOdds, 50);
+
+  const tight = plan({
+    id: "custom-tight-odds",
+    name: "Tight bank",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+  });
+  const short = replayTable({
+    strategyId: tight.id,
+    table,
+    rolls: [roll(6)],
+    customs: [tight],
+    buyIn: 25,
+  });
+  assert.equal(short.bets.pass, 10);
+  assert.equal(short.bets.passOdds, 15);
+  assert.equal(workingAmount(short.bets), 25);
 });

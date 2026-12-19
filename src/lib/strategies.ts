@@ -246,11 +246,12 @@ export function betsAfterRoll(
   roll: Roll,
   hits: HitMap,
   custom: CustomStrategy | null,
+  cash?: number,
 ): { bets: OpenBets; hits: HitMap } {
   let next = bets;
   let nextHits = hits;
   if (custom) {
-    const stepped = afterRoll(custom, table, next, puckBefore, call, roll, hits);
+    const stepped = afterRoll(custom, table, next, puckBefore, call, roll, hits, cash);
     next = stepped.bets;
     nextHits = stepped.hits;
   } else {
@@ -310,7 +311,7 @@ export function simulateOnRolls(
   for (const r of rolls) {
     const full = { ...r, shooter };
     const before = puck;
-    const { bets: nb, delta, call } = settle(bets, puck, full, table);
+    const { bets: nb, delta, call } = settle(bets, puck, full, table, !custom);
     bets = nb;
     pnl += delta;
     puck = call.puck;

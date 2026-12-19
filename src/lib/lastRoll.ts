@@ -1,5 +1,5 @@
 import type { CustomStrategy, OpenBets, Puck, PuckMark, Roll, StrategyId, TableRules } from "./types";
-import { settle, type SettleMark } from "./payouts";
+import { settle, workingAmount, type SettleMark } from "./payouts";
 import type { HitMap } from "./strategyEngine";
 import {
   alignBetsToPuck,
@@ -76,8 +76,10 @@ export function replayTable(input: {
   customs?: CustomStrategy[];
   startPuck?: Puck;
   puckMarks?: readonly PuckMark[];
+  /** Buy-in, when known, caps custom odds by the remaining pocket. */
+  buyIn?: number;
 }): TableReplay {
-  const { strategyId, table, rolls, customs = [], startPuck, puckMarks } = input;
+  const { strategyId, table, rolls, customs = [], startPuck, puckMarks, buyIn } = input;
   const custom = lookupCustom(strategyId, customs);
   let puck: Puck = puckBefore(0, startPuck ?? { on: false }, puckMarks);
   let bets = seedBets(strategyId, table, custom, puck.on);
@@ -98,11 +100,13 @@ export function replayTable(input: {
     puck = marked;
     const full: Roll = { ...r, shooter };
     const before = puck;
-    const settled = settle(bets, puck, full, table);
+    const settled = settle(bets, puck, full, table, !custom);
     lastNet = settled.delta;
     bets = settled.bets;
     pnl += settled.delta;
     shooterPnl += settled.delta;
+    const cash =
+      custom && buyIn != null ? Math.max(0, buyIn + pnl - workingAmount(bets)) : undefined;
     const stepped = betsAfterRoll(
       strategyId,
       bets,
@@ -112,6 +116,7 @@ export function replayTable(input: {
       full,
       hits,
       custom,
+      cash,
     );
     bets = stepped.bets;
     hits = stepped.hits;

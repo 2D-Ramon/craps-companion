@@ -21,13 +21,14 @@ import type {
 } from "./types";
 import { asTotal } from "./dice";
 import { replayTable } from "./lastRoll";
-import { settle } from "./payouts";
+import { settle, workingAmount } from "./payouts";
 import {
   deleteStoredSession,
   emptyPersist,
   parsePersist,
   savePersist,
   SESSION_STORAGE_KEY,
+  writeCustom,
   type Persist,
 } from "./sessionPersist";
 import {
@@ -107,6 +108,7 @@ function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Sessi
     customs,
     startPuck: base.startPuck,
     puckMarks: base.puckMarks,
+    buyIn: base.buyIn,
   });
   return {
     ...base,
@@ -143,7 +145,7 @@ type Store = {
   setPuck: (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => void;
   resume: (id: string) => void;
   deleteSession: (id: string) => void;
-  saveCustom: (input: Omit<CustomStrategy, "id" | "createdAt">) => string;
+  saveCustom: (input: Omit<CustomStrategy, "id" | "createdAt">, existingId?: string) => string;
   deleteCustom: (id: string) => void;
   goalBanner: string | null;
   clearBanner: () => void;
@@ -234,11 +236,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       patchActive((s) => {
         if (s.rolls.length >= MAX_LIVE) return s;
         const full: Roll = { ...roll, shooter: s.shooter, at: Date.now() };
-        const settled = settle(s.bets, s.puck, full, s.table);
+        const custom = lookupCustom(s.strategyId, data.customStrategies);
+        const settled = settle(s.bets, s.puck, full, s.table, !custom);
         const { delta, call } = settled;
         let shooter = s.shooter;
         let shooterPnl = s.shooterPnl + delta;
-        const custom = lookupCustom(s.strategyId, data.customStrategies);
+        const cash = custom
+          ? Math.max(0, s.buyIn + s.pnl + delta - workingAmount(settled.bets))
+          : undefined;
         const stepped = betsAfterRoll(
           s.strategyId,
           settled.bets,
@@ -248,8 +253,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           full,
           s.hitCounts ?? {},
           custom,
+          cash,
         );
-        let bets = stepped.bets;
+        const bets = stepped.bets;
         let hitCounts = stepped.hits;
         if (call.sevenOut) {
           s.lastShooter = s.shooter;
@@ -384,19 +390,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const saveCustom = useCallback(
-    (input: Omit<CustomStrategy, "id" | "createdAt">) => {
-      const id = `custom-${uid()}`;
-      const next: CustomStrategy = {
-        ...input,
-        name: input.name.trim(),
-        id,
-        createdAt: Date.now(),
-      };
+    (input: Omit<CustomStrategy, "id" | "createdAt">, existingId?: string) => {
+      const written = writeCustom(
+        data.customStrategies,
+        input,
+        existingId,
+        Date.now(),
+        `custom-${uid()}`,
+      );
       commit({
         ...data,
-        customStrategies: [next, ...data.customStrategies],
+        customStrategies: written.customs,
       });
-      return id;
+      return written.saved.id;
     },
     [commit, data]
   );

@@ -10,6 +10,7 @@ import {
   parsePersist,
   savePersist,
   sessionDeleteLabel,
+  writeCustom,
   type Persist,
 } from "./sessionPersist";
 import { computeStats, sessionForStats } from "./stats";
@@ -268,4 +269,126 @@ test("two tabs deleting different sessions do not restore each other", () => {
   assert.equal(saved.activeId, "4");
   assert.equal(saved.customStrategies[0]?.id, "custom-press");
   assert.equal(saved.sessions[0]?.pnl, mid.sessions.find((s) => s.id === "3")?.pnl);
+});
+
+test("updating a saved custom strategy keeps its id, selection, and storage", () => {
+  const older: CustomStrategy = {
+    id: "custom-old",
+    name: "Old press",
+    createdAt: 11,
+    comeout: [
+      {
+        id: "p",
+        kind: "pass",
+        phase: "comeout",
+        workingComeout: false,
+        odds: true,
+        units: 1,
+        dollars: 10,
+      },
+    ],
+    point: [],
+    rules: [],
+  } as CustomStrategy;
+  const other: CustomStrategy = {
+    id: "custom-other",
+    name: "Other",
+    createdAt: 12,
+    instructions: ["place 6"],
+    comeout: [],
+    point: [],
+    rules: [],
+  };
+  const start = writeCustom([], {
+    name: older.name,
+    instructions: [],
+    comeout: older.comeout,
+    point: [],
+    rules: [],
+  }, undefined, 11, "custom-old");
+  const withOther = writeCustom(start.customs, {
+    name: other.name,
+    instructions: other.instructions,
+    comeout: [],
+    point: [],
+    rules: [],
+  }, undefined, 12, "custom-other");
+  assert.equal(withOther.customs.length, 2);
+
+  const updated = writeCustom(
+    withOther.customs,
+    {
+      name: "Old press edited",
+      instructions: ["pass line $10 with $20 odds"],
+      comeout: [
+        {
+          id: "p",
+          kind: "pass",
+          phase: "comeout",
+          workingComeout: false,
+          odds: true,
+          units: 1,
+          dollars: 10,
+          oddsDollars: 20,
+        },
+      ],
+      point: [
+        {
+          id: "c",
+          kind: "come",
+          phase: "point",
+          workingComeout: false,
+          odds: true,
+          units: 1,
+          dollars: 10,
+          oddsDollars: 15,
+        },
+      ],
+      rules: [],
+    },
+    "custom-old",
+  );
+  assert.equal(updated.customs.length, 2);
+  assert.equal(updated.saved.id, "custom-old");
+  assert.equal(updated.saved.createdAt, 11);
+  assert.equal(updated.saved.name, "Old press edited");
+  assert.deepEqual(updated.saved.instructions, ["pass line $10 with $20 odds"]);
+  assert.equal(updated.saved.comeout[0]?.oddsDollars, 20);
+  assert.equal(updated.customs.filter((c) => c.id === "custom-old").length, 1);
+  assert.equal(updated.customs.some((c) => c.id === "custom-other"), true);
+
+  const selectedId = "custom-old";
+  assert.equal(updated.saved.id, selectedId);
+
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: updated.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.equal(loaded.customStrategies.length, 2);
+  const saved = loaded.customStrategies.find((c) => c.id === "custom-old");
+  assert.equal(saved?.name, "Old press edited");
+  assert.equal(saved?.comeout[0]?.oddsDollars, 20);
+  assert.deepEqual(saved?.instructions, ["pass line $10 with $20 odds"]);
+
+  const legacy = parsePersist(
+    JSON.stringify({
+      sessions: [],
+      activeId: null,
+      customStrategies: [
+        {
+          id: "custom-legacy",
+          name: "Legacy",
+          createdAt: 1,
+          pass: true,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(legacy.customStrategies[0]?.instructions, []);
+  assert.equal(legacy.customStrategies[0]?.comeout[0]?.kind, "pass");
+  assert.equal(legacy.customStrategies[0]?.comeout[0]?.odds, true);
+  assert.equal(legacy.customStrategies[0]?.comeout[0]?.oddsDollars, undefined);
 });
