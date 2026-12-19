@@ -96,8 +96,9 @@ function seedFor(
   table: TableRules,
   customs: CustomStrategy[],
   puckOn: boolean,
+  point?: 4 | 5 | 6 | 8 | 9 | 10,
 ) {
-  return seedBets(id, table, lookupCustom(id, customs), puckOn);
+  return seedBets(id, table, lookupCustom(id, customs), puckOn, puckOn ? point : undefined);
 }
 
 function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Session {
@@ -201,7 +202,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         pnl: 0,
         shooterPnl: 0,
         bankroll: input.buyIn,
-        bets: seedFor(input.strategyId, input.table, prev.customStrategies, input.puckOn),
+        bets: seedFor(
+          input.strategyId,
+          input.table,
+          prev.customStrategies,
+          input.puckOn,
+          input.puckOn ? input.point : undefined,
+        ),
         goalHitAt: null,
         lossHitAt: null,
         notes: "",
@@ -356,7 +363,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const bets =
           s.puck.on === puck.on
             ? s.bets
-            : alignBetsToPuck(s.strategyId, s.bets, s.table, puck.on, custom);
+            : alignBetsToPuck(
+                s.strategyId,
+                s.bets,
+                s.table,
+                puck.on,
+                custom,
+                puck.on ? puck.point : undefined,
+              );
         return { ...s, puck, puckMarks, bets };
       });
     },

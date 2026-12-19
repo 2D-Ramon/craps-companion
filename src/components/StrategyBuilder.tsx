@@ -228,6 +228,114 @@ function DollarsInput({
 }
 
 const PLACE: Box[] = [4, 5, 6, 8, 9, 10];
+
+function sortedPoints(points: Box[]): Box[] {
+  return PLACE.filter((n) => points.includes(n));
+}
+
+function togglePoint(current: Box[] | undefined, n: Box): Box[] | undefined {
+  const cur = current?.length ? current : [];
+  const next = cur.includes(n) ? cur.filter((x) => x !== n) : sortedPoints([...cur, n]);
+  return next.length ? next : undefined;
+}
+
+function PointFilterChips({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value?: Box[];
+  onChange: (next: Box[] | undefined) => void;
+}) {
+  const selected = value?.length ? value : [];
+  const any = selected.length === 0;
+  return (
+    <div className="w-full basis-full min-w-0">
+      <p className="text-xs mb-1">{label}</p>
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          aria-pressed={any}
+          onClick={() => onChange(undefined)}
+          className={`h-11 min-w-11 px-2 rounded-md text-xs border ${
+            any ? "border-gold bg-gold text-felt-deep font-semibold" : "border-gold/30 bg-black/30"
+          }`}
+        >
+          Any
+        </button>
+        {PLACE.map((n) => {
+          const on = selected.includes(n);
+          return (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(togglePoint(value, n))}
+              className={`h-11 min-w-11 px-2 rounded-md text-xs border ${
+                on ? "border-gold bg-gold text-felt-deep font-semibold" : "border-gold/30 bg-black/30"
+              }`}
+            >
+              {n}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function OptionalDollarsInput({
+  value,
+  onCommit,
+  ariaLabel,
+  placeholder,
+}: {
+  value?: number;
+  onCommit: (n: number | undefined) => void;
+  ariaLabel: string;
+  placeholder: string;
+}) {
+  const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
+  const [focused, setFocused] = useState(false);
+  const shown = focused ? raw : value && value > 0 ? String(value) : "";
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      value={shown}
+      onPointerDown={(e) => e.stopPropagation()}
+      onFocus={() => {
+        setFocused(true);
+        setRaw(value && value > 0 ? String(value) : "");
+      }}
+      onChange={(e) => {
+        const v = e.target.value.replace(/[^0-9]/g, "");
+        setRaw(v);
+        if (v === "") onCommit(undefined);
+        else {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 1) onCommit(n);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (raw === "") onCommit(undefined);
+        else {
+          const n = Number(raw);
+          onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
+        }
+      }}
+      className="w-16 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
+    />
+  );
+}
 const BUY: Box[] = [4, 5, 9, 10];
 const HARD: HardWay[] = [4, 6, 8, 10];
 const ROLLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -939,6 +1047,15 @@ function BetSection({
                   Working on come out
                 </label>
               )}
+              {defaultPhase === "point" && (
+                <PointFilterChips
+                  label="Point:"
+                  value={b.onPoints}
+                  onChange={(onPoints) =>
+                    setList(list.map((x) => (x.id === b.id ? { ...x, onPoints } : x)))
+                  }
+                />
+              )}
             </div>
           </div>
         ))}
@@ -1026,9 +1143,17 @@ function RuleRow({
         When
         <select
           value={when.kind}
-          onChange={(e) =>
-            onChange({ ...rule, when: { ...when, kind: e.target.value as WhenKind } })
-          }
+          onChange={(e) => {
+            const kind = e.target.value as WhenKind;
+            onChange({
+              ...rule,
+              when: {
+                ...when,
+                kind,
+                onlyOnPoints: kind === "pointSet" ? undefined : when.onlyOnPoints,
+              },
+            });
+          }}
           className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
         >
           {WHEN_OPTIONS.map((o) => (
@@ -1069,6 +1194,13 @@ function RuleRow({
           </div>
         </div>
       )}
+      {when.kind !== "pointSet" && (
+        <PointFilterChips
+          label="Only when point is:"
+          value={when.onlyOnPoints}
+          onChange={(onlyOnPoints) => onChange({ ...rule, when: { ...when, onlyOnPoints } })}
+        />
+      )}
       {when.kind === "hitsCount" && (
         <label className="block text-xs">
           How many hits (2 = twice)
@@ -1084,9 +1216,17 @@ function RuleRow({
         Do
         <select
           value={action.kind}
-          onChange={(e) =>
-            onChange({ ...rule, action: { ...action, kind: e.target.value as ActionKind } })
-          }
+          onChange={(e) => {
+            const kind = e.target.value as ActionKind;
+            onChange({
+              ...rule,
+              action: {
+                ...action,
+                kind,
+                dollars: kind === "putUp" ? action.dollars : undefined,
+              },
+            });
+          }}
           className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
         >
           {ACTION_OPTIONS.map((o) => (
@@ -1101,6 +1241,17 @@ function RuleRow({
           ))}
         </select>
       </label>
+      {action.kind === "putUp" && (
+        <label className="flex items-center gap-1 text-xs relative z-10">
+          $
+          <OptionalDollarsInput
+            value={action.dollars}
+            placeholder="Min"
+            ariaLabel="Put up dollars, blank for table min"
+            onCommit={(n) => onChange({ ...rule, action: { ...action, dollars: n } })}
+          />
+        </label>
+      )}
       {action.kind !== "reset" && (
         <label className="block text-xs">
           Target

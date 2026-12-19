@@ -453,3 +453,71 @@ test("by-point odds survive edit in place and a reload", () => {
   assert.deepEqual(loaded.customStrategies[0]?.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30 });
   assert.equal(loaded.customStrategies[0]?.comeout[0]?.oddsByPoint?.["6/8"], undefined);
 });
+
+test("onPoints, onlyOnPoints, and putUp dollars survive edit in place and a reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Point scoped",
+      instructions: ["If the point is 6, place $12 on the 8."],
+      comeout: [],
+      point: [
+        {
+          id: "p8",
+          kind: "place",
+          phase: "point",
+          number: 8,
+          workingComeout: false,
+          odds: false,
+          units: 1,
+          dollars: 12,
+          onPoints: [6],
+        },
+      ],
+      rules: [
+        {
+          id: "r1",
+          when: { kind: "hit", numbers: [8], onlyOnPoints: [6] },
+          action: { kind: "press", target: "place", number: 8 },
+          note: "",
+        },
+        {
+          id: "r2",
+          when: { kind: "pointOn", onlyOnPoints: [4, 10] },
+          action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    22,
+    "custom-on-points",
+  );
+  const updated = writeCustom(
+    saved.customs,
+    {
+      name: "Point scoped edited",
+      instructions: ["If the point is 6, place $12 on the 8."],
+      comeout: [],
+      point: saved.saved.point,
+      rules: saved.saved.rules,
+    },
+    "custom-on-points",
+  );
+  assert.equal(updated.saved.id, "custom-on-points");
+  assert.deepEqual(updated.saved.point[0]?.onPoints, [6]);
+  assert.deepEqual(updated.saved.rules[0]?.when.onlyOnPoints, [6]);
+  assert.equal(updated.saved.rules[1]?.action.dollars, 12);
+
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: updated.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.deepEqual(loaded.customStrategies[0]?.point[0]?.onPoints, [6]);
+  assert.deepEqual(loaded.customStrategies[0]?.rules[0]?.when.onlyOnPoints, [6]);
+  assert.deepEqual(loaded.customStrategies[0]?.rules[1]?.when.onlyOnPoints, [4, 10]);
+  assert.equal(loaded.customStrategies[0]?.rules[1]?.action.dollars, 12);
+});

@@ -72,6 +72,11 @@ export type StartBet = {
    * Blank or 0 on a pair means no odds on those points.
    */
   oddsByPoint?: OddsByPoint;
+  /**
+   * Points this bet may go up on. Empty or missing means any point,
+   * so older saved strategies keep placing the bet whenever a point is on.
+   */
+  onPoints?: Box[];
 };
 
 export type WhenKind =
@@ -90,6 +95,11 @@ export type StrategyWhen = {
   /** Totals 2–12. Used when more than one number should trigger the rule. */
   numbers?: number[];
   hits?: number;
+  /**
+   * Only fire while the puck is on one of these points.
+   * Empty or missing means any point. pointSet already names the point, so this stays off there.
+   */
+  onlyOnPoints?: Box[];
 };
 
 export type ActionKind =
@@ -111,6 +121,8 @@ export type StrategyAction = {
   /** Every box this action covers. Set when a rule says "both" or lists numbers. */
   numbers?: Box[];
   units?: number;
+  /** Exact put-up wager. Missing means table min. */
+  dollars?: number;
 };
 
 export type StrategyRule = {

@@ -4,7 +4,7 @@ import {
   normalizeParsed,
   parseInstructions,
 } from "@/lib/parseStrategy";
-import { cleanOddsByPoint, rid, startBet } from "@/lib/strategyEngine";
+import { cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -22,6 +22,8 @@ workingComeout: true only if they say the bet stays working on the come-out.
 odds: true on pass, don't pass, and come when they want odds.
 oddsDollars: the exact odds wager when they name one. "$10 with $20 odds" is dollars 10 and oddsDollars 20. "max odds" or odds with no dollar amount leaves oddsDollars out, which means max odds. "no odds" is odds false.
 oddsByPoint: paired odds by the point. Use keys "4/10", "5/9", and "6/8". "$20 odds on 4 and 10, $30 on 5 and 9" is oddsByPoint {"4/10":20,"5/9":30}. A missing or 0 pair means no odds on those points. Never turn odds-on-point numbers into place, buy, or lay bets. Keep each bet's by-point odds on that bet only.
+onPoints: optional point filter on a point-on bet. "If the point is 6, place $12 on the 8" is Place 8 for 12 with onPoints [6]. Empty or missing means any point. Never turn the point-is numbers into extra place bets.
+onlyOnPoints: optional point filter on a rule. "If 8 hits when the point is 6, press Place 8" is a hit-8 rule with onlyOnPoints [6]. "If point is 4 or 10, put up Place 6 $12" is pointOn with onlyOnPoints [4,10] and putUp dollars 12. Do not set onlyOnPoints on pointSet.
 
 Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
 Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
@@ -37,6 +39,7 @@ Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
 action.target: pass | dont | field | place | buy | lay | come | hard | this | all
 Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
+action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
 If there is no single number, set target to field, pass, dont, come, all, or this so it matches a real choice.
 
 Iron Cross = place 5,6,8 + field on point.
@@ -66,18 +69,43 @@ function hydrateBets(raw: unknown): StartBet[] {
       oddsDollars:
         b.oddsDollars != null && Number(b.oddsDollars) > 0 ? Number(b.oddsDollars) : undefined,
       oddsByPoint: b.oddsByPoint != null ? cleanOddsByPoint(b.oddsByPoint) ?? {} : undefined,
+      onPoints: cleanOnPoints(b.onPoints),
     }),
   );
 }
 
 function withFallbackOdds(ai: StartBet[], local: StartBet[]): StartBet[] {
   return ai.map((bet) => {
-    const match = local.find((b) => b.kind === bet.kind && b.number === bet.number);
+    const match = local.find(
+      (b) =>
+        b.kind === bet.kind &&
+        b.number === bet.number &&
+        JSON.stringify(b.onPoints ?? []) === JSON.stringify(bet.onPoints ?? []),
+    ) ?? local.find((b) => b.kind === bet.kind && b.number === bet.number);
     if (!match) return bet;
     return {
       ...bet,
       oddsDollars: bet.oddsDollars ?? match.oddsDollars,
       oddsByPoint: bet.oddsByPoint ?? match.oddsByPoint,
+      onPoints: bet.onPoints ?? match.onPoints,
+    };
+  });
+}
+
+function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyRule[] {
+  return ai.map((rule, i) => {
+    const match = local[i];
+    if (!match) return rule;
+    return {
+      ...rule,
+      when: {
+        ...rule.when,
+        onlyOnPoints: rule.when.onlyOnPoints ?? match.when.onlyOnPoints,
+      },
+      action: {
+        ...rule.action,
+        dollars: rule.action.dollars ?? match.action.dollars,
+      },
     };
   });
 }
@@ -98,6 +126,10 @@ function hydrateRules(raw: unknown): StrategyRule[] {
             ? [Number(when.number)]
             : undefined,
         hits: when.hits != null ? Number(when.hits) : undefined,
+        onlyOnPoints:
+          (when.kind as StrategyRule["when"]["kind"]) === "pointSet"
+            ? undefined
+            : cleanOnPoints(when.onlyOnPoints),
       },
       action: {
         kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
@@ -107,6 +139,12 @@ function hydrateRules(raw: unknown): StrategyRule[] {
           ? (action.numbers.map(Number).filter((n) => [4, 5, 6, 8, 9, 10].includes(n)) as Box[])
           : undefined,
         units: action.units != null ? Number(action.units) : undefined,
+        dollars:
+          (action.kind as StrategyRule["action"]["kind"]) === "putUp" &&
+          action.dollars != null &&
+          Number(action.dollars) > 0
+            ? Math.round(Number(action.dollars))
+            : undefined,
       },
       note: String(r.note ?? ""),
     };
@@ -179,7 +217,7 @@ export async function POST(req: Request) {
       : [];
     const comeout = withFallbackOdds(hydrateBets(parsed.comeout), fallback.comeout);
     const point = withFallbackOdds(hydrateBets(parsed.point), fallback.point);
-    const rules = hydrateRules(parsed.rules);
+    const rules = withFallbackRules(hydrateRules(parsed.rules), fallback.rules);
     const merged = mergeParsed(fallback, {
       ...normalizeParsed({
         name: parsed.name || fallback.name,

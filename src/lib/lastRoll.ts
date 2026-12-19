@@ -82,7 +82,7 @@ export function replayTable(input: {
   const { strategyId, table, rolls, customs = [], startPuck, puckMarks, buyIn } = input;
   const custom = lookupCustom(strategyId, customs);
   let puck: Puck = puckBefore(0, startPuck ?? { on: false }, puckMarks);
-  let bets = seedBets(strategyId, table, custom, puck.on);
+  let bets = seedBets(strategyId, table, custom, puck.on, puck.on ? puck.point : undefined);
   let pnl = 0;
   let shooterPnl = 0;
   let shooter = 1;
@@ -95,7 +95,14 @@ export function replayTable(input: {
     const r = rolls[i];
     const marked = puckBefore(i, puck, puckMarks);
     if (marked.on !== puck.on) {
-      bets = alignBetsToPuck(strategyId, bets, table, marked.on, custom);
+      bets = alignBetsToPuck(
+        strategyId,
+        bets,
+        table,
+        marked.on,
+        custom,
+        marked.on ? marked.point : undefined,
+      );
     }
     puck = marked;
     const full: Roll = { ...r, shooter };
@@ -132,7 +139,14 @@ export function replayTable(input: {
   }
   const endPuck = puckBefore(rolls.length, puck, puckMarks);
   if (endPuck.on !== puck.on) {
-    bets = alignBetsToPuck(strategyId, bets, table, endPuck.on, custom);
+    bets = alignBetsToPuck(
+      strategyId,
+      bets,
+      table,
+      endPuck.on,
+      custom,
+      endPuck.on ? endPuck.point : undefined,
+    );
   }
   puck = endPuck;
   return {
