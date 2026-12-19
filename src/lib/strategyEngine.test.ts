@@ -869,3 +869,46 @@ test("ruleLine shows onlyOnPoints and putUp dollars", () => {
     "While the point is on → Put up Hard 8",
   );
 });
+
+test("Three Point Molly still caps a later put-up by remaining bankroll", () => {
+  const custom = plan({
+    id: "custom-molly-putup-cap",
+    name: "Three Point Molly",
+    instructions: ["Three point molly"],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true })],
+    point: [bet({ kind: "come", phase: "point", dollars: 10, odds: true })],
+    rules: [
+      {
+        id: "field-up",
+        when: { kind: "roll", numbers: [8] },
+        action: { kind: "putUp", target: "field", dollars: 40 },
+        note: "",
+      },
+    ],
+  });
+  const before = replayTable({
+    strategyId: custom.id,
+    table,
+    rolls: [roll(6), roll(4), roll(5)],
+    customs: [custom],
+    buyIn: 60,
+  });
+  assert.equal(before.bets.come, 0);
+  assert.equal(before.bets.comeOn[4], 10);
+  assert.equal(before.bets.comeOn[5], 10);
+
+  const played = replayTable({
+    strategyId: custom.id,
+    table,
+    rolls: [roll(6), roll(4), roll(5), roll(8)],
+    customs: [custom],
+    buyIn: 60,
+  });
+  const pocket = Math.max(0, 60 + played.pnl - workingAmount(before.bets));
+  assert.equal(played.bets.come, 0);
+  assert.equal(played.bets.comeOn[4], 10);
+  assert.equal(played.bets.comeOn[5], 10);
+  assert.ok((played.bets.field ?? 0) <= pocket);
+  assert.ok((played.bets.field ?? 0) < 40);
+  assert.equal(played.bets.field ?? 0, Math.min(40, pocket));
+});

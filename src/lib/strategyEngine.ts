@@ -773,7 +773,7 @@ function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, puck
   const limit = comePointLimit(m);
   if (limit != null && comePoints(next) >= limit) {
     next.come = 0;
-    return;
+    return left;
   }
   if (!next.come) next.come = betAmount(come, table);
   return left;

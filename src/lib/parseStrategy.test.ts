@@ -619,3 +619,83 @@ test("odds amounts and no-odds stay on the bet they name", () => {
   assert.equal(mixed.point.find((b) => b.kind === "come")?.odds, true);
   assert.equal(mixed.point.find((b) => b.kind === "come")?.oddsDollars, 15);
 });
+
+test("and-when and and-if point clauses keep their own point filters", () => {
+  const bets = parseStrategyText(
+    "When the point is 4 or 10, place $12 on 6 and when the point is 6, place $12 on 8",
+  );
+  assert.deepEqual(
+    bets.point.map((b) => [b.number, b.dollars, b.onPoints]),
+    [
+      [6, 12, [4, 10]],
+      [8, 12, [6]],
+    ],
+  );
+  assert.equal(bets.unparsed.length, 0);
+
+  const comma = parseStrategyText(
+    "When the point is 4 or 10, place $12 on 6, when the point is 6, place $12 on 8",
+  );
+  assert.deepEqual(
+    comma.point.map((b) => [b.number, b.onPoints]),
+    [
+      [6, [4, 10]],
+      [8, [6]],
+    ],
+  );
+
+  const rules = parseStrategyText(
+    "If 8 hits when the point is 6, press Place 8 and if 6 hits when the point is 8, press Place 6",
+  );
+  assert.equal(rules.rules.length, 2);
+  assert.deepEqual(rules.rules[0]?.when.numbers, [8]);
+  assert.deepEqual(rules.rules[0]?.when.onlyOnPoints, [6]);
+  assert.equal(rules.rules[0]?.action.number, 8);
+  assert.deepEqual(rules.rules[1]?.when.numbers, [6]);
+  assert.deepEqual(rules.rules[1]?.when.onlyOnPoints, [8]);
+  assert.equal(rules.rules[1]?.action.number, 6);
+  assert.equal(rules.unparsed.length, 0);
+});
+
+test("slash and ampersand point pairs stay on the filter and do not spawn place bets", () => {
+  for (const [phrase, points] of [
+    ["4/10", [4, 10]],
+    ["5/9", [5, 9]],
+    ["6/8", [6, 8]],
+    ["4 & 10", [4, 10]],
+  ] as const) {
+    const bet = parseStrategyText(`If point is ${phrase}, place $12 on 6`);
+    assert.equal(bet.point.length, 1, phrase);
+    assert.equal(bet.point[0]?.number, 6, phrase);
+    assert.equal(bet.point[0]?.dollars, 12, phrase);
+    assert.deepEqual(bet.point[0]?.onPoints, [...points], phrase);
+    assert.equal(bet.point.some((b) => b.number !== 6), false, phrase);
+
+    const rule = parseStrategyText(`If 8 hits when point is ${phrase}, press Place 8`);
+    assert.deepEqual(rule.rules[0]?.when.numbers, [8], phrase);
+    assert.deepEqual(rule.rules[0]?.when.onlyOnPoints, [...points], phrase);
+    assert.equal(rule.rules[0]?.action.number, 8, phrase);
+    assert.equal(rule.unparsed.length, 0, phrase);
+  }
+});
+
+test("a roll trigger stays a roll rule when a point condition is also named", () => {
+  const p = parseStrategyText("On roll 11 when the point is 6, put up $15 field");
+  assert.equal(p.rules[0]?.when.kind, "roll");
+  assert.deepEqual(p.rules[0]?.when.numbers, [11]);
+  assert.deepEqual(p.rules[0]?.when.onlyOnPoints, [6]);
+  assert.equal(p.rules[0]?.action.kind, "putUp");
+  assert.equal(p.rules[0]?.action.target, "field");
+  assert.equal(p.rules[0]?.action.dollars, 15);
+  assert.equal(p.unparsed.length, 0);
+});
+
+test("a hits-count rule with no named hit numbers is left unparsed", () => {
+  const p = parseStrategyText("After 2 hits while point is 4 or 10, put up $5 hard 6");
+  assert.equal(
+    p.rules.some((r) => r.when.kind === "hitsCount" && !(r.when.numbers?.length) && r.when.number == null),
+    false,
+  );
+  assert.equal(p.rules.length, 0);
+  assert.ok(p.unparsed.length > 0);
+});

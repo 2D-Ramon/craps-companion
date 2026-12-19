@@ -211,7 +211,7 @@ function hasPointLanguage(t: string): boolean {
 
 function splitClauses(t: string): string[] {
   return t
-    .split(/\s*(?:\.\s*|;\s*|\bthen\b)\s*/i)
+    .split(/\s*(?:\.\s*|;\s*|\bthen\b|\band\s+(?=(?:if|when|while)\b))\s*/i)
     .flatMap((part) => part.split(/\s*,\s*(?=\b(?:if|after|once|when|while)\b)/i))
     .map((s) => s.replace(/^[, ]+|[, ]+$/g, "").trim())
     .filter(Boolean);
@@ -236,11 +236,16 @@ function actionKind(t: string): ActKind | null {
   return null;
 }
 
+function hasRollTrigger(t: string): boolean {
+  return /\bon\s+(?:the\s+)?rolls?\b/.test(t) || /\brolls?\s+(?:is\s+)?(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/.test(t);
+}
+
 function hasTrigger(t: string): boolean {
   return (
     /\b(if|when|after|once|while)\b/.test(t) ||
     /\bseven[-\s]?out\b/.test(t) ||
-    /\b(?:on|during) (?:the )?come\s*out\b/.test(t)
+    /\b(?:on|during) (?:the )?come\s*out\b/.test(t) ||
+    hasRollTrigger(t)
   );
 }
 
@@ -249,6 +254,8 @@ function triggerAt(clause: string): number {
     /\b(?:if|when|after|once|while)\b/,
     /\bseven[-\s]?out\b/,
     /\b(?:on|during) (?:the )?come\s*out\b/,
+    /\bon\s+(?:the\s+)?rolls?\b/,
+    /\brolls?\s+(?:is\s+)?(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/,
   ];
   let best = -1;
   for (const re of patterns) {
@@ -672,7 +679,7 @@ function booked(book: MoneyBook, kind: string, n?: number): number | undefined {
 }
 
 const POINT_WORD = "(?:4|5|6|8|9|10|four|five|six|eight|nine|ten)";
-const POINT_LIST = `${POINT_WORD}(?:\\s*(?:,|or|and)\\s*${POINT_WORD})*`;
+const POINT_LIST = `${POINT_WORD}(?:\\s*(?:,|or|and|/|&)\\s*${POINT_WORD})*`;
 const POINT_SCOPE_RE = new RegExp(
   `\\b(?:if|when|while)\\s+(?:the\\s+)?point\\s+is\\s+(?!on\\b|set\\b|made\\b|established\\b)(${POINT_LIST})\\b`,
   "i",
@@ -772,7 +779,8 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       Boolean(scoped.points) &&
       Boolean(scopedAct) &&
       scopedAct !== "unsupported" &&
-      !hasTrigger(body);
+      !hasTrigger(body) &&
+      !hasRollTrigger(body);
     const onPoints = scoped.points ?? undefined;
     const betText = scopedAction ? "" : split.rule ? split.bet : body;
     const workingComeout = has(body, /\bworking\b/) && has(body, /\bcome\s*out\b/);
@@ -931,32 +939,37 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           ? { kind: "pointOn" as const, onlyOnPoints: scoped.points ?? undefined }
           : buildWhen(ruleText, betNums);
         if (scoped.points && when.kind !== "pointSet") when.onlyOnPoints = scoped.points;
-        const target = buildTarget(ruleText, betText, when, [...comeout, ...point]);
-        if (
-          (target.target === "place" || target.target === "buy" || target.target === "lay" || target.target === "hard") &&
-          target.number == null &&
-          !(target.numbers && target.numbers.length)
-        ) {
-          target.target = "this";
-        }
-        const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
-        rules.push({
-          id: rid(),
-          when,
-          action: { kind: act, ...target, ...(dollars ? { dollars } : {}) },
-          note: raw.trim(),
-        });
-        madeRule = true;
-        if (!(act === "putUp" && scoped.points)) {
-          ensureTargetBet(target, when, comeout, point, phase);
-        }
-        if (/\$\d+/.test(ruleSlice(display, ruleText)) && !(act === "putUp" && dollars)) {
-          unparsed.push(ruleSlice(display, ruleText));
+        const hitNums = when.numbers?.length ? when.numbers : when.number != null ? [when.number] : [];
+        if (when.kind === "hitsCount" && !hitNums.length) {
+          unparsed.push(display);
+        } else {
+          const target = buildTarget(ruleText, betText, when, [...comeout, ...point]);
+          if (
+            (target.target === "place" || target.target === "buy" || target.target === "lay" || target.target === "hard") &&
+            target.number == null &&
+            !(target.numbers && target.numbers.length)
+          ) {
+            target.target = "this";
+          }
+          const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
+          rules.push({
+            id: rid(),
+            when,
+            action: { kind: act, ...target, ...(dollars ? { dollars } : {}) },
+            note: raw.trim(),
+          });
+          madeRule = true;
+          if (!(act === "putUp" && scoped.points)) {
+            ensureTargetBet(target, when, comeout, point, phase);
+          }
+          if (/\$\d+/.test(ruleSlice(display, ruleText)) && !(act === "putUp" && dollars)) {
+            unparsed.push(ruleSlice(display, ruleText));
+          }
         }
       }
     }
 
-    if (!madeBet && !madeRule && meaningful(display) && !split.unsupported) {
+    if (!madeBet && !madeRule && meaningful(display) && !split.unsupported && !unparsed.includes(display)) {
       unparsed.push(display);
     }
   }
