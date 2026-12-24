@@ -26,6 +26,7 @@ import {
   learnCardForInspect,
   learnFeltTapInspects,
   learnInspectAfterChipTap,
+  learnInspectAfterHudModeToggle,
   learnSpotCard,
   learnTapInspects,
   learnTapPlacesBet,
@@ -240,6 +241,10 @@ test("Learn felt taps inspect in PLACE mode and act in REMOVE or on/off", () => 
   assert.equal(learnFeltTapInspects(true, true, false), false);
   assert.equal(learnFeltTapInspects(true, false, true), false);
   assert.equal(learnFeltTapInspects(true, true, true), false);
+});
+
+test("PLACE/REMOVE HUD toggle closes the info box in both directions", () => {
+  assert.equal(learnInspectAfterHudModeToggle(), null);
 });
 
 test("chip tap keeps an open bet card and otherwise opens the chip card", () => {

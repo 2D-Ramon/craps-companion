@@ -21,6 +21,7 @@ import {
   learnCardForInspect,
   learnFeltTapInspects,
   learnInspectAfterChipTap,
+  learnInspectAfterHudModeToggle,
   learnTapInspects,
   previewLearnPlace,
   type LearnControlId,
@@ -295,7 +296,10 @@ export function PracticeTable() {
         <button
           type="button"
           className={`hud-mode ${state.take ? "taking" : ""}`}
-          onClick={() => onControl(state.take ? "remove" : "place", toggleTake)}
+          onClick={() => {
+            setInspect(learnInspectAfterHudModeToggle());
+            toggleTake();
+          }}
         >
           {state.take ? "REMOVE" : "PLACE"}
         </button>

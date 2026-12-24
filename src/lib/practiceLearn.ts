@@ -301,6 +301,11 @@ export function learnFeltTapInspects(
   return learnOn && !take && !offMode;
 }
 
+/** PLACE/REMOVE HUD toggle closes the info box so the felt stays clear. */
+export function learnInspectAfterHudModeToggle(): null {
+  return null;
+}
+
 /** Keep an open bet card when a chip is tapped so Place $X can live-update. */
 export function learnInspectAfterChipTap(
   current: LearnInspect | null,
