@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useId, useRef } from "react";
+import { Suspense, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { HistoryBoard } from "@/components/HistoryBoard";
 import { StatsBoard } from "@/components/StatsBoard";
@@ -29,8 +29,16 @@ function StatsHubView({ tab }: { tab: StatsTabId }) {
   const tablistId = useId();
   const router = useRouter();
   const refs = useRef<Partial<Record<StatsTabId, HTMLButtonElement | null>>>({});
+  const [picked, setPicked] = useState<StatsTabId | null>(null);
+  const [seen, setSeen] = useState(tab);
+  if (tab !== seen) {
+    setSeen(tab);
+    setPicked(null);
+  }
+  const shown = picked ?? tab;
 
   function select(next: StatsTabId, focus = false) {
+    setPicked(next);
     router.replace(statsTabHref(next), { scroll: false });
     if (focus) queueMicrotask(() => refs.current[next]?.focus());
   }
@@ -45,7 +53,7 @@ function StatsHubView({ tab }: { tab: StatsTabId }) {
     <div className="stats-hub">
       <div className="learn-tabs stats-tabs" role="tablist" aria-label="Stats sections" id={tablistId}>
         {TABS.map((item) => {
-          const selected = tab === item.id;
+          const selected = shown === item.id;
           return (
             <button
               key={item.id}
@@ -81,8 +89,8 @@ function StatsHubView({ tab }: { tab: StatsTabId }) {
           );
         })}
       </div>
-      <div role="tabpanel" id={`${tablistId}-panel-${tab}`} aria-labelledby={`${tablistId}-${tab}`}>
-        {tab === "history" ? <HistoryBoard /> : <StatsBoard />}
+      <div role="tabpanel" id={`${tablistId}-panel-${shown}`} aria-labelledby={`${tablistId}-${shown}`}>
+        {shown === "history" ? <HistoryBoard /> : <StatsBoard />}
       </div>
     </div>
   );

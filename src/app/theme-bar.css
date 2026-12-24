@@ -157,6 +157,13 @@ html.dir-C .felt-bg:not(.shell-practice) nav.shell-nav.tb-labeled .tb-label {
   text-transform: uppercase;
 }
 
+@media (max-width: 370px) {
+  html.dir-C .felt-bg:not(.shell-practice) nav.shell-nav.tb-labeled .tb-label {
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+}
+
 html.dir-C .felt-bg:not(.shell-practice) nav.shell-nav.tb a.on {
   color: #3ddcff !important;
   border-color: rgba(61, 220, 255, 0.85) !important;
