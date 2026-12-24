@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lastRollNet, netFromMarks, replayTable } from "./lastRoll";
-import { emptyBets, settle } from "./payouts";
-import { seedBets } from "./strategies";
-import type { CustomStrategy, Puck, Roll, TableRules, Total } from "./types";
+import { correctSessionPuck, lastRollNet, netFromMarks, rebuildSession, replayTable } from "./lastRoll";
+import { emptyBets, settle, upFrontVigCharge, workingAmount } from "./payouts";
+import { parsePersist, savePersist, SESSION_STORAGE_KEY } from "./sessionPersist";
+import { betsAfterRoll, lookupCustom, seedBets } from "./strategies";
+import type { CustomStrategy, Puck, Roll, Session, TableRules, Total } from "./types";
 
 const table: TableRules = {
   min: 10,
@@ -257,4 +258,156 @@ test("a manual puck correction is part of the replay", () => {
   });
   assert.equal(afterUndo.lastNet, 0);
   assert.deepEqual(afterUndo.puck, { on: false });
+});
+
+function buyLayUpFront(): CustomStrategy {
+  return {
+    id: "custom-buy-lay-vig",
+    name: "Buy 4 lay 10",
+    createdAt: 1,
+    instructions: [],
+    comeout: [],
+    point: [
+      {
+        id: "buy4",
+        kind: "buy",
+        number: 4,
+        phase: "point",
+        workingComeout: false,
+        odds: false,
+        units: 1,
+        dollars: 20,
+      },
+      {
+        id: "lay10",
+        kind: "lay",
+        number: 10,
+        phase: "point",
+        workingComeout: false,
+        odds: false,
+        units: 1,
+        dollars: 20,
+      },
+    ],
+    rules: [],
+  };
+}
+
+/** Same incremental settle path the live table uses for a tapped total. */
+function liveRoll(session: Session, total: Total, customs: CustomStrategy[]): Session {
+  const full: Roll = { a: null, b: null, total, at: 1, shooter: session.shooter };
+  const custom = lookupCustom(session.strategyId, customs);
+  const settled = settle(session.bets, session.puck, full, session.table, !custom);
+  const { delta, call } = settled;
+  let shooter = session.shooter;
+  let shooterPnl = session.shooterPnl + delta;
+  const cash = custom
+    ? Math.max(0, session.buyIn + session.pnl + delta - workingAmount(settled.bets))
+    : undefined;
+  const stepped = betsAfterRoll(
+    session.strategyId,
+    settled.bets,
+    session.table,
+    session.puck,
+    call,
+    full,
+    session.hitCounts ?? {},
+    custom,
+    cash,
+  );
+  const bets = stepped.bets;
+  const placedVig = upFrontVigCharge(settled.bets, bets, session.table);
+  let hitCounts = stepped.hits;
+  shooterPnl -= placedVig;
+  let lastShooter = session.lastShooter;
+  let lastShooterPnl = session.lastShooterPnl;
+  if (call.sevenOut) {
+    lastShooter = session.shooter;
+    lastShooterPnl = shooterPnl;
+    shooter += 1;
+    shooterPnl = 0;
+    hitCounts = {};
+  }
+  const pnl = session.pnl + delta - placedVig;
+  return {
+    ...session,
+    rolls: [...session.rolls, full],
+    puck: call.puck,
+    bets,
+    pnl,
+    shooterPnl,
+    bankroll: session.buyIn + pnl,
+    shooter,
+    hitCounts,
+    lastShooter,
+    lastShooterPnl,
+  };
+}
+
+test("repeated set-the-puck corrections at one roll keep live, undo, reload, and History P/L aligned", () => {
+  const custom = buyLayUpFront();
+  const tableUpFront: TableRules = {
+    min: 10,
+    fieldTwo: 2,
+    fieldTwelve: 3,
+    odds: "3-4-5x",
+    vigUpFront: true,
+    buyVigUpFront: true,
+    layVigUpFront: true,
+  };
+  const startPuck = { on: false } as const;
+  let live: Session = {
+    id: "vig-puck",
+    casino: "Test",
+    startedAt: 1,
+    endedAt: null,
+    buyIn: 300,
+    unit: 10,
+    winGoal: null,
+    lossLimit: null,
+    table: tableUpFront,
+    strategyId: custom.id,
+    puck: startPuck,
+    startPuck,
+    rolls: [],
+    shooter: 1,
+    pnl: 0,
+    shooterPnl: 0,
+    bankroll: 300,
+    bets: seedBets(custom.id, tableUpFront, custom, false),
+    goalHitAt: null,
+    lossHitAt: null,
+    notes: "",
+  };
+
+  live = liveRoll(live, 5, [custom]);
+  live = correctSessionPuck(live, false, undefined, [custom]);
+  live = correctSessionPuck(live, true, 8, [custom]);
+  live = liveRoll(live, 6, [custom]);
+
+  const livePnl = live.pnl;
+  const undone = rebuildSession(live, live.rolls.slice(0, -1), [custom]);
+  const storage = {
+    raw: null as string | null,
+    setItem(_key: string, value: string) {
+      this.raw = value;
+    },
+    getItem(key: string) {
+      return key === SESSION_STORAGE_KEY ? this.raw : null;
+    },
+  };
+  savePersist(storage, { sessions: [undone], activeId: undone.id, customStrategies: [custom] });
+  const reloaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY)).sessions[0];
+  const historyStoredPnl = reloaded?.pnl;
+  const canonical = rebuildSession(undone, undone.rolls, [custom]);
+
+  assert.equal(live.puckMarks?.filter((m) => m.atRoll === 1).length, 1);
+  assert.deepEqual(live.puckMarks?.find((m) => m.atRoll === 1)?.puck, { on: true, point: 8 });
+  // Buy $20 + lay $20 up front is $2 once. A second correction must not charge again.
+  assert.equal(canonical.pnl, -2);
+  assert.equal(livePnl, undone.pnl);
+  assert.equal(undone.pnl, reloaded?.pnl);
+  assert.equal(reloaded?.pnl, historyStoredPnl);
+  assert.equal(historyStoredPnl, canonical.pnl);
+  assert.equal(livePnl, -2);
 });

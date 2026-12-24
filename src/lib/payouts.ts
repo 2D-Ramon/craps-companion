@@ -125,6 +125,79 @@ export function layPays(box: Box, amt: number, vigUpFront = false): number {
   return Math.max(0, win - layVig(box, amt));
 }
 
+/** Buy vig timing. Older saves only have `vigUpFront`. */
+export function buyVigIsUpFront(table: TableRules): boolean {
+  return Boolean(table.buyVigUpFront ?? table.vigUpFront);
+}
+
+/** Lay vig timing. Older saves only have `vigUpFront`. */
+export function layVigIsUpFront(table: TableRules): boolean {
+  return Boolean(table.layVigUpFront ?? table.vigUpFront);
+}
+
+/**
+ * Write independent Buy/Lay vig flags and keep the legacy `vigUpFront` boolean
+ * populated. Mixed tables store `vigUpFront: false` so old readers stay on-win
+ * unless a new flag is present.
+ */
+export function tableRulesWithVigs(
+  base: Omit<TableRules, "vigUpFront" | "buyVigUpFront" | "layVigUpFront">,
+  buyVigUpFront: boolean,
+  layVigUpFront: boolean,
+): TableRules {
+  return {
+    ...base,
+    buyVigUpFront,
+    layVigUpFront,
+    vigUpFront: buyVigUpFront && layVigUpFront,
+  };
+}
+
+/**
+ * 5% vig charged when a buy or lay stake goes up and that vig is paid up front.
+ * Taking a bet down does not refund vig the house already collected.
+ */
+export function upFrontVigCharge(
+  before: OpenBets | null | undefined,
+  after: OpenBets | null | undefined,
+  table: TableRules,
+): number {
+  let charge = 0;
+  if (buyVigIsUpFront(table)) {
+    for (const box of BOXES) {
+      const prev = before?.buy?.[box] || 0;
+      const next = after?.buy?.[box] || 0;
+      if (next > prev) charge += Math.max(0, buyVig(next) - buyVig(prev));
+    }
+  }
+  if (layVigIsUpFront(table)) {
+    for (const box of BOXES) {
+      const prev = before?.lay?.[box] || 0;
+      const next = after?.lay?.[box] || 0;
+      if (next > prev) charge += Math.max(0, layVig(box, next) - layVig(box, prev));
+    }
+  }
+  return charge;
+}
+
+/** Pocket cost to raise one buy or lay, including up-front vig when that table takes it. */
+export function upFrontPutCost(
+  kind: "buy" | "lay",
+  box: Box,
+  from: number,
+  to: number,
+  table: TableRules,
+): number {
+  const extra = Math.max(0, to - from);
+  if (kind === "buy" && buyVigIsUpFront(table)) {
+    return extra + Math.max(0, buyVig(to) - buyVig(from));
+  }
+  if (kind === "lay" && layVigIsUpFront(table)) {
+    return extra + Math.max(0, layVig(box, to) - layVig(box, from));
+  }
+  return extra;
+}
+
 /** Hard 4 and 10 pay 7:1. Hard 6 and 8 pay 9:1. The bet stays up. */
 export function hardPays(n: HardWay, amount: number): number {
   if (amount <= 0) return 0;
@@ -291,6 +364,8 @@ export function settle(
     hard: { ...(bets.hard ?? {}) },
   };
   const come = bets.come ?? 0;
+  const buyFront = buyVigIsUpFront(table);
+  const layFront = layVigIsUpFront(table);
 
   delta += resolveHard(next, roll, marks);
 
@@ -321,7 +396,7 @@ export function settle(
         for (const k of Object.keys(next.lay)) {
           const box = Number(k) as Box;
           const amt = next.lay[box] ?? 0;
-          const pay = layPays(box, amt);
+          const pay = layPays(box, amt, layFront);
           if (amt) delta += pay;
           note(marks, `lay:${box}`, "paid", amt, undefined, pay);
         }
@@ -377,7 +452,7 @@ export function settle(
     }
     const buyHit = next.buy[point];
     if (buyHit) {
-      const pay = buyPays(point, buyHit);
+      const pay = buyPays(point, buyHit, buyFront);
       delta += pay;
       note(marks, `buy:${point}`, "paid", buyHit, undefined, pay);
     }
@@ -417,7 +492,7 @@ export function settle(
     for (const k of Object.keys(next.lay)) {
       const box = Number(k) as Box;
       const amt = next.lay[box] ?? 0;
-      const pay = layPays(box, amt);
+      const pay = layPays(box, amt, layFront);
       if (amt) delta += pay;
       note(marks, `lay:${box}`, "paid", amt, undefined, pay);
     }
@@ -433,7 +508,7 @@ export function settle(
       }
       const buyAmt = next.buy[box];
       if (buyAmt) {
-        const pay = buyPays(box, buyAmt);
+        const pay = buyPays(box, buyAmt, buyFront);
         delta += pay;
         note(marks, `buy:${box}`, "paid", buyAmt, undefined, pay);
       }

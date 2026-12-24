@@ -108,6 +108,36 @@ button {
   border-color: var(--gold);
   font-weight: 700;
 }
+.table-buyin {
+  padding-bottom: 5.5rem;
+}
+
+.table-vigs {
+  min-width: 0;
+}
+
+.table-vig-row {
+  min-width: 0;
+}
+
+.table-vig-label {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.table-vig-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.45rem;
+}
+
+.table-vig-choices .pit-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
 .pit-btn-danger {
   height: 2.75rem;
   border-radius: 0.55rem;

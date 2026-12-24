@@ -24,7 +24,15 @@ export type TableRules = {
   fieldTwo: 2 | 3;
   fieldTwelve: 2 | 3 | 4;
   odds: "1x" | "3-4-5x" | "10x" | "100x";
+  /**
+   * Legacy combined flag. Older saves only have this.
+   * New sessions also write `buyVigUpFront` and `layVigUpFront`.
+   */
   vigUpFront: boolean;
+  /** Buy 5% vig paid when the bet goes up. Missing falls back to `vigUpFront`. */
+  buyVigUpFront?: boolean;
+  /** Lay 5% vig paid when the bet goes up. Missing falls back to `vigUpFront`. */
+  layVigUpFront?: boolean;
 };
 
 export type BuiltinStrategyId =
