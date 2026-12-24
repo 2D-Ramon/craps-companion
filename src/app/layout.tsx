@@ -5,6 +5,7 @@ import "./theme-pit-boss.css";
 import "./theme-midnight.css";
 import "./theme-bar.css";
 import "./theme-look.css";
+import "./theme-learn.css";
 import "./theme-landscape.css";
 import { StoreProvider } from "@/lib/store";
 import { Shell } from "@/components/Shell";

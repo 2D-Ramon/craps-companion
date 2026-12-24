@@ -11,7 +11,11 @@ const TABS = [
   { href: "/", label: "Table", match: (p: string) => p === "/" || p.startsWith("/live") },
   { href: "/stats", label: "Stats" },
   { href: "/history", label: "History" },
-  { href: "/rules", label: "Rules" },
+  {
+    href: "/learn",
+    label: "Learn",
+    match: (p: string) => p === "/learn" || p.startsWith("/learn/") || p === "/rules",
+  },
   { href: "/practice", label: "Practice" },
 ];
 
