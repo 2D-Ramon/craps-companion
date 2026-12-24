@@ -17,7 +17,13 @@ import type {
   TableRules,
   WhenKind,
 } from "./types";
-import { emptyBets, hardRollResult, maxOddsAmount, workingAmount } from "./payouts";
+import {
+  emptyBets,
+  hardRollResult,
+  maxOddsAmount,
+  upFrontPutCost,
+  workingAmount,
+} from "./payouts";
 import type { RollCall } from "./puck";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
@@ -542,6 +548,20 @@ function slotsForAction(
   return boxes.map((box) => ({ target: a.target as BetKind, box }));
 }
 
+function putCost(slot: Slot, from: number, to: number, table: TableRules): number {
+  if ((slot.target === "buy" || slot.target === "lay") && slot.box) {
+    return upFrontPutCost(slot.target, slot.box, from, to, table);
+  }
+  return Math.max(0, to - from);
+}
+
+/** Highest stake at or below `want` whose extra cost, including up-front vig, fits in `cash`. */
+function affordablePut(slot: Slot, cur: number, want: number, table: TableRules, cash: number): number {
+  let unit = want;
+  while (unit > cur && putCost(slot, cur, unit, table) > cash) unit -= 1;
+  return unit;
+}
+
 function pressSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, mult: number, create: boolean) {
   const unit = slotUnit(custom, table, slot);
   const cur = readSlot(bets, slot);
@@ -673,10 +693,8 @@ function applyAction(
           : slotUnit(custom, table, slot) * (a.units ?? 1);
       const cur = readSlot(bets, slot);
       if (left != null && unit > cur) {
-        const extra = unit - cur;
-        const allowed = Math.min(extra, Math.max(0, Math.floor(left)));
-        unit = cur + allowed;
-        left = Math.max(0, left - allowed);
+        unit = affordablePut(slot, cur, unit, table, left);
+        left = Math.max(0, left - putCost(slot, cur, unit, table));
       }
       if (unit > 0) writeSlot(bets, slot, unit);
     }

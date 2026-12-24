@@ -1,5 +1,5 @@
 import type { CustomStrategy, OpenBets, Puck, PuckMark, Roll, StrategyId, TableRules } from "./types";
-import { settle, workingAmount, type SettleMark } from "./payouts";
+import { emptyBets, settle, upFrontVigCharge, workingAmount, type SettleMark } from "./payouts";
 import type { HitMap } from "./strategyEngine";
 import {
   alignBetsToPuck,
@@ -83,8 +83,8 @@ export function replayTable(input: {
   const custom = lookupCustom(strategyId, customs);
   let puck: Puck = puckBefore(0, startPuck ?? { on: false }, puckMarks);
   let bets = seedBets(strategyId, table, custom, puck.on, puck.on ? puck.point : undefined);
-  let pnl = 0;
-  let shooterPnl = 0;
+  let pnl = -upFrontVigCharge(emptyBets(), bets, table);
+  let shooterPnl = pnl;
   let shooter = 1;
   let hits: HitMap = {};
   let lastShooter: number | undefined;
@@ -95,7 +95,7 @@ export function replayTable(input: {
     const r = rolls[i];
     const marked = puckBefore(i, puck, puckMarks);
     if (marked.on !== puck.on) {
-      bets = alignBetsToPuck(
+      const aligned = alignBetsToPuck(
         strategyId,
         bets,
         table,
@@ -103,6 +103,10 @@ export function replayTable(input: {
         custom,
         marked.on ? marked.point : undefined,
       );
+      const vig = upFrontVigCharge(bets, aligned, table);
+      pnl -= vig;
+      shooterPnl -= vig;
+      bets = aligned;
     }
     puck = marked;
     const full: Roll = { ...r, shooter };
@@ -127,6 +131,9 @@ export function replayTable(input: {
     );
     bets = stepped.bets;
     hits = stepped.hits;
+    const placedVig = upFrontVigCharge(settled.bets, bets, table);
+    pnl -= placedVig;
+    shooterPnl -= placedVig;
     puck = settled.call.puck;
     if (settled.call.sevenOut) {
       lastShooter = shooter;
@@ -139,7 +146,7 @@ export function replayTable(input: {
   }
   const endPuck = puckBefore(rolls.length, puck, puckMarks);
   if (endPuck.on !== puck.on) {
-    bets = alignBetsToPuck(
+    const aligned = alignBetsToPuck(
       strategyId,
       bets,
       table,
@@ -147,6 +154,10 @@ export function replayTable(input: {
       custom,
       endPuck.on ? endPuck.point : undefined,
     );
+    const vig = upFrontVigCharge(bets, aligned, table);
+    pnl -= vig;
+    shooterPnl -= vig;
+    bets = aligned;
   }
   puck = endPuck;
   return {

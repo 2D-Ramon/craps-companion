@@ -7,7 +7,7 @@ import { GlancePercents } from "@/components/GlancePercents";
 import { RollStrip } from "@/components/RollStrip";
 import { money } from "@/lib/format";
 import { lastRollNet } from "@/lib/lastRoll";
-import { workingAmount } from "@/lib/payouts";
+import { buyVigIsUpFront, layVigIsUpFront, workingAmount } from "@/lib/payouts";
 import { puckLabel } from "@/lib/puck";
 import { coachLine } from "@/lib/coach";
 import { lookupCustom, strategyLabel } from "@/lib/strategies";
@@ -234,6 +234,10 @@ export function LiveTable() {
       )}
       <p className="text-xs text-muted px-1">
         Field: 1x on 3/4/9/10/11 · {active.table.fieldTwo}x on 2 · {active.table.fieldTwelve}x on 12
+      </p>
+      <p className="text-xs text-muted px-1">
+        Buy vig 5% {buyVigIsUpFront(active.table) ? "up front" : "on win"} · Lay vig 5%{" "}
+        {layVigIsUpFront(active.table) ? "up front" : "on win"}
       </p>
 
       <div>

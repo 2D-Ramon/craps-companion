@@ -3,9 +3,46 @@
 import { useState } from "react";
 import { LiveTable } from "@/components/LiveTable";
 import { StrategyPicker } from "@/components/StrategyPicker";
+import { tableRulesWithVigs } from "@/lib/payouts";
 import { strategyLabel } from "@/lib/strategies";
 import { useStore } from "@/lib/store";
 import type { Goal, GoalKind, StrategyId } from "@/lib/types";
+
+function VigChoice({
+  label,
+  upFront,
+  onChange,
+}: {
+  label: string;
+  upFront: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="table-vig-row">
+      <p className="table-vig-label">
+        {label} <span className="text-gold">5%</span>
+      </p>
+      <div className="table-vig-choices" role="group" aria-label={`${label} 5%`}>
+        <button
+          type="button"
+          aria-pressed={!upFront}
+          onClick={() => onChange(false)}
+          className={`pit-btn ${!upFront ? "pit-btn-gold" : ""}`}
+        >
+          On win
+        </button>
+        <button
+          type="button"
+          aria-pressed={upFront}
+          onClick={() => onChange(true)}
+          className={`pit-btn ${upFront ? "pit-btn-gold" : ""}`}
+        >
+          Up front
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function MoneyInput({
   label,
@@ -46,6 +83,8 @@ export default function HomePage() {
   const [puckOn, setPuckOn] = useState(false);
   const [point, setPoint] = useState<4 | 5 | 6 | 8 | 9 | 10>(4);
   const [fieldHigh, setFieldHigh] = useState(false);
+  const [buyVigUpFront, setBuyVigUpFront] = useState(false);
+  const [layVigUpFront, setLayVigUpFront] = useState(false);
   const [err, setErr] = useState("");
   const [editingStrategy, setEditingStrategy] = useState(false);
 
@@ -74,13 +113,16 @@ export default function HomePage() {
         unit: tableMin,
         winGoal: goal(winKind, winVal),
         lossLimit: goal(lossKind, lossVal),
-        table: {
-          min: tableMin,
-          fieldTwo: fieldHigh ? 3 : 2,
-          fieldTwelve: fieldHigh ? 4 : 3,
-          odds: "3-4-5x",
-          vigUpFront: false,
-        },
+        table: tableRulesWithVigs(
+          {
+            min: tableMin,
+            fieldTwo: fieldHigh ? 3 : 2,
+            fieldTwelve: fieldHigh ? 4 : 3,
+            odds: "3-4-5x",
+          },
+          buyVigUpFront,
+          layVigUpFront,
+        ),
         strategyId,
         puckOn,
         point,
@@ -96,7 +138,7 @@ export default function HomePage() {
   const stratName = strategyLabel(strategyId, customStrategies);
 
   return (
-    <div className="space-y-5">
+    <div className="table-buyin space-y-5">
       <div>
         <h1 className="font-[family-name:var(--font-display)] text-3xl text-gold tracking-wide">Buy in</h1>
         <p className="text-sm text-muted mt-1">
@@ -182,6 +224,18 @@ export default function HomePage() {
             />
           )}
         </label>
+      </div>
+
+      <div className="pit-card table-vigs p-3 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Table Vigs</p>
+          <p className="text-sm text-muted mt-1">
+            Standard commission is <span className="text-gold font-semibold">5%</span>. Buy vig is 5%
+            of the wager. Lay vig is 5% of the amount you win.
+          </p>
+        </div>
+        <VigChoice label="Buy vig" upFront={buyVigUpFront} onChange={setBuyVigUpFront} />
+        <VigChoice label="Lay vig" upFront={layVigUpFront} onChange={setLayVigUpFront} />
       </div>
 
       <div className="pit-card p-3 space-y-2">
