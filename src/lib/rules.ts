@@ -1,3 +1,13 @@
+export const RAIL_ETIQUETTE_RULES: { n: number; body: string }[] = [
+  { n: 1, body: "Keep one hand on the dice." },
+  { n: 2, body: "Keep the dice above the table and hit the back wall." },
+  { n: 3, body: "Keep your hands out of the tub when the dice are out." },
+  { n: 4, body: "Don't buy in or drop cash while the dice are in motion." },
+  { n: 5, body: 'Never say "seven" when the point is on.' },
+  { n: 6, body: "Step away from the rail to use your phone." },
+  { n: 7, body: "Keep your bets clear and tip the crew." },
+];
+
 export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   {
     n: 1,
@@ -7,7 +17,7 @@ export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   {
     n: 2,
     title: "Be disciplined",
-    body: "Once you hit your goal, you leave.",
+    body: "Once you hit your goal, you leave. No more ONE MORE....Roll, Hit, Shooter, etc. Hit your Goal and GO!",
   },
   {
     n: 3,
@@ -16,7 +26,7 @@ export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   },
   {
     n: 4,
-    title: "Make 2–4 of your own",
+    title: "Build 2 - 4 strategies",
     body: "Build them from your preferences and your goals.",
   },
   {
@@ -27,7 +37,7 @@ export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   {
     n: 6,
     title: "Keep what works",
-    body: "Find the strategy or strategies that are actually successful. Repeat 3–6 if you need to.",
+    body: "Find the strategy or strategies that are actually successful. Repeat rules 3-5 if you need to.",
   },
   {
     n: 7,
@@ -37,7 +47,7 @@ export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   {
     n: 8,
     title: "Bankroll for the worst night",
-    body: "Size it so that strategy can still come back after the worst luck ever.",
+    body: "Size it so that strategy can still come back after the worst luck ever.....or know and set your stop loss amount!",
   },
   {
     n: 9,

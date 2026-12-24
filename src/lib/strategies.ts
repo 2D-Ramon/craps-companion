@@ -8,7 +8,7 @@ import type {
   StrategyId,
   TableRules,
 } from "./types";
-import { emptyBets, oddsMultiple, settle } from "./payouts";
+import { emptyBets, oddsMultiple, settle, upFrontVigCharge } from "./payouts";
 import type { RollCall } from "./puck";
 import {
   afterRoll,
@@ -312,7 +312,7 @@ export function simulateOnRolls(
 ): { pnl: number } {
   let puck = { on: false } as { on: false } | { on: true; point: 4 | 5 | 6 | 8 | 9 | 10 };
   let bets = seedBets(id, table, custom, false);
-  let pnl = 0;
+  let pnl = -upFrontVigCharge(emptyBets(), bets, table);
   let shooter = 1;
   let hits: Partial<Record<4 | 5 | 6 | 8 | 9 | 10, number>> = {};
   for (const r of rolls) {
@@ -323,6 +323,7 @@ export function simulateOnRolls(
     pnl += delta;
     puck = call.puck;
     const stepped = betsAfterRoll(id, bets, table, before, call, full, hits, custom ?? null);
+    pnl -= upFrontVigCharge(bets, stepped.bets, table);
     bets = stepped.bets;
     hits = stepped.hits;
     if (call.sevenOut) {

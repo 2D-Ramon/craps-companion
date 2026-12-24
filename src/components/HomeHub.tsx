@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LookSwitch } from "@/components/LookSwitch";
 import { money } from "@/lib/format";
-import { CRAPS_RULES } from "@/lib/rules";
+import { CRAPS_RULES, RAIL_ETIQUETTE_RULES } from "@/lib/rules";
 import { useStore } from "@/lib/store";
 
 export function HomeHub() {
@@ -68,21 +68,36 @@ export function HomeHub() {
         </ol>
       </section>
 
-      <details className="home-rules" open>
-        <summary>Rail & Discipline Rules</summary>
-        <p className="text-sm text-muted">
+      <section className="pit-card home-card home-rules-card">
+        <p className="home-kicker">Craps Table Etiquette</p>
+        <h2 className="home-title">Rail Rules</h2>
+        <p className="home-copy">Keep the game moving and the crew on your side.</p>
+        <ol className="home-rule-list">
+          {RAIL_ETIQUETTE_RULES.map((r) => (
+            <li key={r.n} className="home-rule-item">
+              <p className="home-rule-n">Rule {r.n}</p>
+              <p className="home-rule-body">{r.body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="pit-card home-card home-rules-card">
+        <p className="home-kicker">Rules 1–12</p>
+        <h2 className="home-title">Craps Companion&apos;s Discipline Rules</h2>
+        <p className="home-copy">
           These are discipline rules, not a betting system. Strategies live on the Table buy-in screen.
         </p>
-        <ol className="space-y-3">
+        <ol className="home-rule-list">
           {CRAPS_RULES.map((r) => (
-            <li key={r.n} className="rounded-xl border border-gold/20 bg-black/25 px-3 py-3">
-              <p className="text-gold text-xs tracking-widest uppercase">Rule {r.n}</p>
+            <li key={r.n} className="home-rule-item">
+              <p className="home-rule-n">Rule {r.n}</p>
               <p className="font-semibold mt-0.5">{r.title}</p>
               <p className="text-sm text-muted mt-1">{r.body}</p>
             </li>
           ))}
         </ol>
-      </details>
+      </section>
     </div>
   );
 }

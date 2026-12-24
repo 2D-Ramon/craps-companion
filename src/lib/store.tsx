@@ -20,8 +20,8 @@ import type {
   Total,
 } from "./types";
 import { asTotal } from "./dice";
-import { replayTable } from "./lastRoll";
-import { settle, workingAmount } from "./payouts";
+import { correctSessionPuck, rebuildSession } from "./lastRoll";
+import { emptyBets, settle, upFrontVigCharge, workingAmount } from "./payouts";
 import {
   deleteStoredSession,
   emptyPersist,
@@ -32,7 +32,6 @@ import {
   type Persist,
 } from "./sessionPersist";
 import {
-  alignBetsToPuck,
   betsAfterRoll,
   lookupCustom,
   seedBets,
@@ -102,29 +101,7 @@ function seedFor(
 }
 
 function rebuild(base: Session, rolls: Roll[], customs: CustomStrategy[]): Session {
-  const played = replayTable({
-    strategyId: base.strategyId,
-    table: base.table,
-    rolls,
-    customs,
-    startPuck: base.startPuck,
-    puckMarks: base.puckMarks,
-    buyIn: base.buyIn,
-  });
-  return {
-    ...base,
-    rolls: played.rolls,
-    puck: played.puck,
-    bets: played.bets,
-    pnl: played.pnl,
-    shooterPnl: played.shooterPnl,
-    shooter: played.shooter,
-    bankroll: base.buyIn + played.pnl,
-    hitCounts: played.hits,
-    lastShooter: played.lastShooter,
-    lastShooterPnl: played.lastShooterPnl,
-    puckMarks: (base.puckMarks ?? []).filter((m) => m.atRoll <= rolls.length),
-  };
+  return rebuildSession(base, rolls, customs);
 }
 
 function reducer(state: Persist, action: Action): Persist {
@@ -184,6 +161,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const id = uid();
       const prev = load();
       const puck = input.puckOn ? { on: true as const, point: input.point } : { on: false as const };
+      const bets = seedFor(
+        input.strategyId,
+        input.table,
+        prev.customStrategies,
+        input.puckOn,
+        input.puckOn ? input.point : undefined,
+      );
+      const seedVig = upFrontVigCharge(emptyBets(), bets, input.table);
       const session: Session = {
         id,
         casino: input.casino,
@@ -199,16 +184,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         startPuck: puck,
         rolls: [],
         shooter: 1,
-        pnl: 0,
-        shooterPnl: 0,
-        bankroll: input.buyIn,
-        bets: seedFor(
-          input.strategyId,
-          input.table,
-          prev.customStrategies,
-          input.puckOn,
-          input.puckOn ? input.point : undefined,
-        ),
+        pnl: -seedVig,
+        shooterPnl: -seedVig,
+        bankroll: input.buyIn - seedVig,
+        bets,
         goalHitAt: null,
         lossHitAt: null,
         notes: "",
@@ -263,7 +242,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           cash,
         );
         const bets = stepped.bets;
+        const placedVig = upFrontVigCharge(settled.bets, bets, s.table);
         let hitCounts = stepped.hits;
+        shooterPnl -= placedVig;
         if (call.sevenOut) {
           s.lastShooter = s.shooter;
           s.lastShooterPnl = shooterPnl;
@@ -271,7 +252,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           shooterPnl = 0;
           hitCounts = {};
         }
-        const pnl = s.pnl + delta;
+        const pnl = s.pnl + delta - placedVig;
         const elapsed = (Date.now() - s.startedAt) / 60000;
         let goalHitAt = s.goalHitAt;
         let lossHitAt = s.lossHitAt;
@@ -350,29 +331,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setPuck = useCallback(
     (on: boolean, point?: 4 | 5 | 6 | 8 | 9 | 10) => {
-      const custom = lookupCustom(
-        activeOf(data)?.strategyId ?? "track",
-        data.customStrategies,
-      );
-      patchActive((s) => {
-        const puck = on && point ? { on: true as const, point } : { on: false as const };
-        const puckMarks = [
-          ...(s.puckMarks ?? []).filter((m) => m.atRoll !== s.rolls.length),
-          { atRoll: s.rolls.length, puck },
-        ];
-        const bets =
-          s.puck.on === puck.on
-            ? s.bets
-            : alignBetsToPuck(
-                s.strategyId,
-                s.bets,
-                s.table,
-                puck.on,
-                custom,
-                puck.on ? puck.point : undefined,
-              );
-        return { ...s, puck, puckMarks, bets };
-      });
+      patchActive((s) => correctSessionPuck(s, on, point, data.customStrategies));
     },
     [data, patchActive]
   );
