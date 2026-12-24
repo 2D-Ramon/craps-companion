@@ -425,11 +425,26 @@ button {
 }
 
 .hud-bank-btn {
-  background: transparent;
-  border: 0;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1.5px solid rgba(201, 162, 39, 0.85);
+  border-radius: 999px;
   color: inherit;
   text-align: left;
   cursor: pointer;
+  padding: 2px 8px 3px;
+  margin-right: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.hud-bank-btn:hover {
+  background: rgba(201, 162, 39, 0.16);
+  border-color: #e6c96a;
+}
+.hud-bank-btn:active {
+  background: rgba(201, 162, 39, 0.28);
+}
+.hud-bank-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .roll-ticker {
@@ -596,30 +611,6 @@ button {
   font-weight: 700;
   letter-spacing: 0.08em;
   flex-shrink: 0;
-}
-
-.hud-leave {
-  flex-shrink: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid #3a3a3a;
-  border-radius: 8px;
-  color: #c8c8c8;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  display: flex;
-  align-items: center;
-}
-
-.hud-full {
-  height: 40px;
-  padding: 0 14px;
-  background: #c9a227;
-  color: #111;
-  border-color: #c9a227;
-  font-size: 13px;
-  font-weight: 800;
 }
 
 .fs-nudge {
@@ -1474,7 +1465,6 @@ button.puck {
 @media (max-height: 420px) {
   .practice-hud { min-height: 32px; gap: 4px; }
   .hud-roll, .hud-mode { height: 32px; }
-  .hud-leave { height: 28px; }
   .hud-learn { height: 32px; min-width: 58px; padding: 0 8px; }
   .hud-learn span { font-size: 11px; }
   .hud-learn b { font-size: 12px; }
@@ -1548,10 +1538,8 @@ button.puck {
     padding: 3px 5px;
     font-size: 14px;
   }
-  .hud-full {
-    height: 32px;
-    padding: 0 8px;
-    font-size: 11px;
+  .hud-bank-btn {
+    padding: 1px 6px 2px;
   }
   .hud-learn {
     min-width: 58px;
@@ -2242,6 +2230,15 @@ button.puck {
   overflow-wrap: anywhere;
 }
 
+html.dir-A .hud-bank-btn {
+  border-color: #f5b800;
+  background: rgba(245, 184, 0, 0.12);
+}
+html.dir-A .hud-bank-btn:hover,
+html.dir-A .hud-bank-btn:active {
+  background: rgba(245, 184, 0, 0.24);
+  border-color: #ffd24a;
+}
 html.dir-A .hud-learn {
   border-color: #f5b800;
   background: #f5b800;
@@ -2271,6 +2268,16 @@ html.dir-A .learn-info-place {
   background: #f5b800;
 }
 
+html.dir-C .hud-bank-btn {
+  border-color: #3ddcff;
+  border-radius: 999px;
+  background: rgba(61, 220, 255, 0.12);
+}
+html.dir-C .hud-bank-btn:hover,
+html.dir-C .hud-bank-btn:active {
+  background: rgba(61, 220, 255, 0.22);
+  border-color: #8aecff;
+}
 html.dir-C .hud-learn {
   border-color: #3ddcff;
   border-radius: 10px;

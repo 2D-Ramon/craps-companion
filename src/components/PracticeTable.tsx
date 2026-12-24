@@ -238,11 +238,6 @@ export function PracticeTable() {
   return (
     <div className="practice-stage">
       <div className="practice-hud">
-        {!isFull && !fsNudge ? (
-          <button type="button" className="hud-leave hud-full" onClick={enterFullscreen}>
-            Full screen
-          </button>
-        ) : null}
         <button
           type="button"
           className={`hud-learn ${learnOn ? "on" : ""}`}
