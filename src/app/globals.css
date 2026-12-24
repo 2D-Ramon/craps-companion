@@ -546,35 +546,38 @@ button {
 
 .hud-learn {
   flex-shrink: 0;
-  height: 32px;
-  min-width: 52px;
-  padding: 0 8px;
-  border: 1px solid rgba(201, 162, 39, 0.4);
+  height: 40px;
+  min-width: 68px;
+  padding: 0 12px;
+  border: 2px solid var(--gold);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--ink);
+  background: color-mix(in srgb, var(--gold) 32%, #111);
+  color: #111;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   line-height: 1.05;
   cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 .hud-learn span {
-  font-size: 9px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: #111;
+  font-weight: 800;
 }
 .hud-learn b {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: var(--gold);
+  color: #111;
 }
 .hud-learn.on {
-  background: color-mix(in srgb, var(--gold) 22%, transparent);
-  border-color: var(--gold);
+  background: var(--gold);
+  border-color: #fff4c2;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 55%, transparent);
 }
 .hud-puck-btn {
   background: transparent;
@@ -760,7 +763,7 @@ button {
 
 .cs-top {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(72px, 1.05fr);
+  grid-template-columns: repeat(6, minmax(0, 1.08fr)) minmax(112px, 0.98fr);
   grid-template-rows: 1fr;
   gap: 5px;
   min-height: 0;
@@ -958,6 +961,7 @@ button {
   justify-content: center;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .cs-num-word {
@@ -999,6 +1003,9 @@ button {
 
 .cs-dc-wrap {
   position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -1006,15 +1013,29 @@ button {
 
 .cs-dc {
   color: #e23b3b;
-  gap: 4px;
+  gap: 2px;
   height: 100%;
+  padding: 2px 1px;
 }
 
 .cs-dc-lab {
-  font-size: clamp(12px, 2.4vh, 18px);
+  font-size: clamp(8px, 1.5vh, 12px);
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
   text-align: center;
+}
+
+.cs-hops {
+  color: #f2f2f2;
+  gap: 2px;
+  height: 100%;
+  padding: 2px 1px;
+}
+
+.cs-hops-lab {
+  font-size: clamp(9px, 1.6vh, 13px);
+  font-weight: 800;
+  letter-spacing: 0.12em;
 }
 
 .cs-hard {
@@ -1441,7 +1462,10 @@ button.puck {
 @media (max-height: 420px) {
   .practice-hud { min-height: 32px; gap: 4px; }
   .hud-roll, .hud-mode { height: 32px; }
-  .hud-leave, .hud-learn { height: 28px; }
+  .hud-leave { height: 28px; }
+  .hud-learn { height: 32px; min-width: 58px; padding: 0 8px; }
+  .hud-learn span { font-size: 11px; }
+  .hud-learn b { font-size: 12px; }
   .practice-msg:empty,
   .practice-msg { max-height: 12px; overflow: hidden; }
   .practice-rail-bottom { min-height: 40px; }
@@ -1479,8 +1503,9 @@ button.puck {
     font-size: 11px;
   }
   .hud-learn {
-    min-width: 44px;
-    padding: 0 5px;
+    min-width: 58px;
+    padding: 0 8px;
+    height: 34px;
   }
   .hud-mode {
     width: 62px;
@@ -2167,16 +2192,25 @@ button.puck {
 }
 
 html.dir-A .hud-learn {
-  border-color: rgba(245, 184, 0, 0.55);
+  border-color: #f5b800;
+  background: #f5b800;
+  color: #03140e;
+}
+html.dir-A .hud-learn span,
+html.dir-A .hud-learn b {
+  color: #03140e;
 }
 html.dir-A .hud-learn.on {
-  background: rgba(245, 184, 0, 0.2);
-  border-color: #f5b800;
+  background: #ffd24a;
+  border-color: #fff4c2;
 }
 html.dir-A .hud-learn b,
 html.dir-A .learn-info-kicker,
 html.dir-A .learn-info-line b {
   color: #f5b800;
+}
+html.dir-A .hud-learn b {
+  color: #03140e;
 }
 html.dir-A .learn-info {
   border-color: rgba(245, 184, 0, 0.55);
@@ -2187,17 +2221,26 @@ html.dir-A .learn-info-place {
 }
 
 html.dir-C .hud-learn {
-  border-color: rgba(61, 220, 255, 0.45);
+  border-color: #3ddcff;
   border-radius: 10px;
+  background: #3ddcff;
+  color: #050a1a;
+}
+html.dir-C .hud-learn span,
+html.dir-C .hud-learn b {
+  color: #050a1a;
 }
 html.dir-C .hud-learn.on {
-  background: rgba(61, 220, 255, 0.16);
-  border-color: #3ddcff;
+  background: #8aecff;
+  border-color: #d7f8ff;
 }
 html.dir-C .hud-learn b,
 html.dir-C .learn-info-kicker,
 html.dir-C .learn-info-line b {
   color: #3ddcff;
+}
+html.dir-C .hud-learn b {
+  color: #050a1a;
 }
 html.dir-C .learn-info {
   border-color: #3ddcff;
@@ -2242,12 +2285,25 @@ html.dir-C .learn-info-place {
     grid-template-rows: 1fr 1fr auto;
     gap: 3px;
   }
+  .cs-num-word {
+    font-size: clamp(16px, 4.2vw, 24px);
+  }
+  .cs-num-word.slant {
+    font-size: clamp(13px, 3.6vw, 18px);
+    transform: skewX(-8deg);
+  }
   .cs-dc-wrap {
     grid-column: 1 / -1;
-    min-height: 44px;
+    min-height: 40px;
+    grid-template-columns: 1.2fr 0.8fr;
   }
-  .cs-dc {
-    min-height: 44px;
+  .cs-dc,
+  .cs-hops {
+    min-height: 40px;
+  }
+  .practice-hud .hud-learn {
+    height: 40px;
+    min-width: 70px;
   }
   .cs-bottom {
     grid-template-columns: 1fr 1fr;
@@ -2299,4 +2355,258 @@ html.dir-C .learn-info-place {
   .learn-info-facts { gap: 2px 8px; margin: 4px 0; }
   .learn-info-facts dd { font-size: 11px; }
   .learn-info-line { font-size: 10px; }
+}
+
+.hop-modal,
+.leave-dialog-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 36;
+}
+
+.hop-modal {
+  display: flex;
+  flex-direction: column;
+  background: #07100c;
+  padding: 8px 10px 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.hop-modal-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hop-modal-kicker {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.hop-modal h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.hop-modal-x,
+.hop-cell-x {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.hop-modal-note {
+  margin: 6px 0;
+  font-size: 12px;
+  color: #d8d2c4;
+  flex-shrink: 0;
+}
+
+.hop-modal-body {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hop-modal h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+
+.hop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hop-grid-hard {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.hop-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.hop-cell-main {
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px 8px;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  background: #111;
+  color: var(--ink);
+}
+
+.hop-cell.has-bet .hop-cell-main {
+  background: #1a1608;
+  border-color: var(--gold);
+}
+
+.hop-pips {
+  display: flex;
+  gap: 3px;
+}
+
+.hop-pair {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hop-pay {
+  font-size: 10px;
+  color: var(--gold-soft);
+}
+
+.hop-cell .table-chip {
+  position: static;
+  transform: none;
+  margin-top: 2px;
+}
+
+.hop-cell-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  font-size: 16px;
+}
+
+.hop-modal-act {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-shrink: 0;
+}
+
+.hop-clear,
+.hop-done,
+.leave-save,
+.leave-end,
+.leave-cancel {
+  flex: 1;
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.hop-clear,
+.leave-cancel {
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+}
+
+.hop-done,
+.leave-save {
+  border: 0;
+  background: var(--gold);
+  color: #111;
+}
+
+.leave-dialog-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  padding: 12px;
+}
+
+.leave-dialog {
+  width: min(100%, 22rem);
+  padding: 14px 14px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  background: rgba(7, 16, 12, 0.98);
+  color: var(--ink);
+}
+
+.leave-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.leave-dialog p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #d8d2c4;
+}
+
+.leave-dialog-act {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.leave-end {
+  border: 1px solid #c23b2e;
+  background: rgba(194, 59, 46, 0.2);
+  color: #e85d4c;
+}
+
+html.dir-A .hop-modal,
+html.dir-A .leave-dialog {
+  border-color: rgba(245, 184, 0, 0.55);
+}
+
+html.dir-A .hop-done,
+html.dir-A .leave-save {
+  background: #f5b800;
+  color: #03140e;
+}
+
+html.dir-C .hop-modal,
+html.dir-C .leave-dialog {
+  background: #050a1a;
+  border-color: #3ddcff;
+}
+
+html.dir-C .hop-done,
+html.dir-C .leave-save {
+  background: #3ddcff;
+  color: #050a1a;
+}
+
+@media (orientation: landscape) and (max-height: 420px) {
+  .hop-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .hop-cell-main {
+    min-height: 52px;
+    padding: 4px 2px 6px;
+  }
+  .hop-modal h2 { font-size: 15px; }
+  .hop-modal-note { font-size: 11px; margin: 4px 0; }
+}
+
+@media (max-width: 390px) {
+  .hop-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

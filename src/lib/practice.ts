@@ -17,6 +17,7 @@ import type {
   Box,
   Die,
   HardWay,
+  HopKey,
   PracticeBets,
   PracticeSpot,
   PracticeState,
@@ -25,7 +26,8 @@ import type {
   Total,
 } from "./types";
 
-const KEY = "craps.practice.v2";
+export const PRACTICE_STORAGE_KEY = "craps.practice.v2";
+const KEY = PRACTICE_STORAGE_KEY;
 const MAX_ROLLS = 72;
 const MAX_LOG = 30;
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
@@ -33,6 +35,89 @@ const HARD: HardWay[] = [4, 6, 8, 10];
 const ACROSS: Box[] = [4, 5, 6, 8, 9, 10];
 const OUTSIDE: Box[] = [4, 5, 9, 10];
 const INSIDE: Box[] = [5, 6, 8, 9];
+
+/** Easy hops: two-way pairs, pay 15:1. */
+export const EASY_HOPS: HopKey[] = [
+  "1-3",
+  "1-4",
+  "2-3",
+  "1-5",
+  "2-4",
+  "1-6",
+  "2-5",
+  "3-4",
+  "2-6",
+  "3-5",
+  "3-6",
+  "4-5",
+  "4-6",
+];
+
+/** Hard hops: matching pairs, pay 30:1. */
+export const HARD_HOPS: HopKey[] = ["2-2", "3-3", "4-4", "5-5"];
+
+export const ALL_HOPS: HopKey[] = [...EASY_HOPS, ...HARD_HOPS];
+
+const HOP_SET = new Set<string>(ALL_HOPS);
+
+export function isHopKey(value: string): value is HopKey {
+  return HOP_SET.has(value);
+}
+
+export function isHardHop(key: HopKey): boolean {
+  return HARD_HOPS.includes(key);
+}
+
+export function hopPaysToOne(key: HopKey): 15 | 30 {
+  return isHardHop(key) ? 30 : 15;
+}
+
+export function hopDice(key: HopKey): { a: Die; b: Die } {
+  const [left, right] = key.split("-").map(Number);
+  return { a: left as Die, b: right as Die };
+}
+
+/** Order-independent hop key for a rolled pair, or null if that pair is not a hop. */
+export function hopKeyFromDice(a: Die, b: Die): HopKey | null {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const key = `${lo}-${hi}`;
+  return isHopKey(key) ? key : null;
+}
+
+export function hopWins(key: HopKey, a: Die, b: Die): boolean {
+  return hopKeyFromDice(a, b) === key;
+}
+
+export function emptyHops(): Record<HopKey, number> {
+  return {
+    "1-3": 0,
+    "1-4": 0,
+    "2-3": 0,
+    "1-5": 0,
+    "2-4": 0,
+    "1-6": 0,
+    "2-5": 0,
+    "3-4": 0,
+    "2-6": 0,
+    "3-5": 0,
+    "3-6": 0,
+    "4-5": 0,
+    "4-6": 0,
+    "2-2": 0,
+    "3-3": 0,
+    "4-4": 0,
+    "5-5": 0,
+  };
+}
+
+export function hopsTotal(bets: PracticeBets | null | undefined): number {
+  const hops = bets?.hops;
+  if (!hops) return 0;
+  let n = 0;
+  for (const key of ALL_HOPS) n += hops[key] || 0;
+  return n;
+}
 
 export const PRACTICE_TABLE: TableRules = {
   min: 5,
@@ -129,6 +214,7 @@ export function emptyPracticeBets(): PracticeBets {
     hornHigh12: 0,
     big6: 0,
     big8: 0,
+    hops: emptyHops(),
   };
 }
 
@@ -158,7 +244,7 @@ export function defaultPractice(): PracticeState {
   };
 }
 
-function cloneBets(b: PracticeBets): PracticeBets {
+export function clonePracticeBets(b: PracticeBets): PracticeBets {
   const empty = emptyPracticeBets();
   return {
     ...empty,
@@ -172,7 +258,12 @@ function cloneBets(b: PracticeBets): PracticeBets {
     dcOn: { ...empty.dcOn, ...(b.dcOn || {}) },
     dcOddsOn: { ...empty.dcOddsOn, ...(b.dcOddsOn || {}) },
     hard: { ...empty.hard, ...(b.hard || {}) },
+    hops: { ...emptyHops(), ...(b.hops || {}) },
   };
+}
+
+function cloneBets(b: PracticeBets): PracticeBets {
+  return clonePracticeBets(b);
 }
 
 export function betsOnTable(b: PracticeBets): number {
@@ -211,6 +302,7 @@ export function betsOnTable(b: PracticeBets): number {
     n += b.dcOddsOn[box] || 0;
   }
   for (const h of HARD) n += b.hard[h] || 0;
+  n += hopsTotal(b);
   return n;
 }
 
@@ -534,6 +626,22 @@ function resolveSplit(
   }
 }
 
+function settleHops(p: PracticeState, a: Die, b: Die) {
+  const hops = { ...emptyHops(), ...(p.bets.hops || {}) };
+  for (const key of ALL_HOPS) {
+    const amt = hops[key] || 0;
+    if (!amt) continue;
+    if (hopWins(key, a, b)) {
+      profit(p, amt * hopPaysToOne(key));
+      returnStake(p, amt);
+    } else {
+      drop(p, amt);
+    }
+    hops[key] = 0;
+  }
+  p.bets.hops = hops;
+}
+
 function profit(p: PracticeState, n: number) {
   p.bank += n;
   p.lastDelta += n;
@@ -686,6 +794,7 @@ export function settlePractice(state: PracticeState, a: Die, b: Die, t: Total): 
     } else drop(p, bets.field);
     bets.field = 0;
   }
+  settleHops(p, a, b);
 
   function hitCome(n: Box, oddsWorking: boolean) {
     if (!bets.comeOn[n]) return;
@@ -930,38 +1039,40 @@ export function settlePractice(state: PracticeState, a: Die, b: Die, t: Total): 
   return p;
 }
 
-function load(): PracticeState {
-  if (typeof window === "undefined") return defaultPractice();
+/** Load a saved Practice session. Missing `hops` is treated as nothing up. */
+export function parsePracticeSave(raw: string | null): PracticeState {
+  if (!raw) return defaultPractice();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return defaultPractice();
     const p = JSON.parse(raw) as PracticeState;
     if (typeof p.bank !== "number") return defaultPractice();
     const empty = emptyPracticeBets();
     const offStep: 0 | 1 | 2 | 3 =
       p.offStep === 1 || p.offStep === 2 || p.offStep === 3 ? p.offStep : p.offMode ? 1 : 0;
+    const bets = clonePracticeBets({
+      ...empty,
+      ...(p.bets || {}),
+      hops: p.bets?.hops,
+    });
     return {
       ...defaultPractice(),
       ...p,
       log: Array.isArray(p.log) ? p.log : [],
-      bets: {
-        ...empty,
-        ...(p.bets || {}),
-        place: { ...empty.place, ...(p.bets?.place || {}) },
-        buy: { ...empty.buy, ...(p.bets?.buy || {}) },
-        lay: { ...empty.lay, ...(p.bets?.lay || {}) },
-        layOdds: { ...empty.layOdds, ...(p.bets?.layOdds || {}) },
-        comeOn: { ...empty.comeOn, ...(p.bets?.comeOn || {}) },
-        comeOddsOn: { ...empty.comeOddsOn, ...(p.bets?.comeOddsOn || {}) },
-        dcOn: { ...empty.dcOn, ...(p.bets?.dcOn || {}) },
-        dcOddsOn: { ...empty.dcOddsOn, ...(p.bets?.dcOddsOn || {}) },
-        hard: { ...empty.hard, ...(p.bets?.hard || {}) },
-      },
+      bets,
+      lastRepeat: p.lastRepeat ? clonePracticeBets(p.lastRepeat) : null,
       offStep,
       offMode: offStep > 0,
       betOn: { ...(p.betOn || {}) },
       lastBetOn: p.lastBetOn ? { ...p.lastBetOn } : null,
     };
+  } catch {
+    return defaultPractice();
+  }
+}
+
+function load(): PracticeState {
+  if (typeof window === "undefined") return defaultPractice();
+  try {
+    return parsePracticeSave(localStorage.getItem(KEY));
   } catch {
     return defaultPractice();
   }
@@ -1189,12 +1300,141 @@ function placeChip(next: PracticeState, spot: PracticeSpot, chip: number, exact 
   return null;
 }
 
+export type HopPlaceResult = { ok: true; state: PracticeState } | { ok: false; state: PracticeState; error: string };
+
+function hopAmount(bets: PracticeBets, key: HopKey): number {
+  return bets.hops?.[key] || 0;
+}
+
+/** Place the selected chip on one hop pair. Hops use chip face value, min $1. */
+export function placeHopBet(cur: PracticeState, key: HopKey, chip = cur.chip): HopPlaceResult {
+  if (cur.paused) return { ok: false, state: cur, error: "Paused — resume or leave." };
+  if (!isHopKey(key)) return { ok: false, state: cur, error: "Unknown hop." };
+  const amt = Math.max(1, Math.round(chip));
+  if (cur.bank < amt) return { ok: false, state: { ...cur, msg: "Not enough bank." }, error: "Not enough bank." };
+  const next: PracticeState = {
+    ...cur,
+    bets: cloneBets(cur.bets),
+    bank: cur.bank - amt,
+    take: false,
+    msg: `Hop ${key} $${amt}`,
+  };
+  next.bets.hops = { ...emptyHops(), ...(next.bets.hops || {}) };
+  next.bets.hops[key] = hopAmount(next.bets, key) + amt;
+  return { ok: true, state: next };
+}
+
+/** Remove up to `chip` dollars from one hop pair. */
+export function removeHopBet(cur: PracticeState, key: HopKey, chip = cur.chip): HopPlaceResult {
+  if (cur.paused) return { ok: false, state: cur, error: "Paused — resume or leave." };
+  const have = hopAmount(cur.bets, key);
+  const n = Math.min(Math.max(1, Math.round(chip)), have);
+  if (!n) return { ok: false, state: cur, error: "No hop on that pair." };
+  const next: PracticeState = {
+    ...cur,
+    bets: cloneBets(cur.bets),
+    bank: cur.bank + n,
+    msg: `Took down hop ${key} $${n}`,
+  };
+  next.bets.hops = { ...emptyHops(), ...(next.bets.hops || {}) };
+  next.bets.hops[key] = have - n;
+  return { ok: true, state: next };
+}
+
+export function clearHopBet(cur: PracticeState, key: HopKey): HopPlaceResult {
+  const have = hopAmount(cur.bets, key);
+  if (!have) return { ok: false, state: cur, error: "No hop on that pair." };
+  return removeHopBet(cur, key, have);
+}
+
+export function clearAllHops(cur: PracticeState): HopPlaceResult {
+  if (cur.paused) return { ok: false, state: cur, error: "Paused — resume or leave." };
+  const back = hopsTotal(cur.bets);
+  if (!back) return { ok: false, state: { ...cur, msg: "No hops up." }, error: "No hops up." };
+  const next: PracticeState = {
+    ...cur,
+    bets: cloneBets(cur.bets),
+    bank: cur.bank + back,
+    msg: `Cleared hops $${Math.round(back)}`,
+  };
+  next.bets.hops = emptyHops();
+  return { ok: true, state: next };
+}
+
+export type PracticeLeaveChoice = "save-exit" | "end" | "cancel";
+
+export type PracticeLeaveResult = {
+  state: PracticeState;
+  goHome: boolean;
+  exitFullscreen: boolean;
+  reset: boolean;
+};
+
+/** Reset a Practice session the same way the old End game button did. */
+export function resetPracticeSession(cur: PracticeState): PracticeState {
+  return {
+    ...defaultPractice(),
+    buyIn: cur.buyIn,
+    tableMin: cur.tableMin,
+    bank: cur.buyIn,
+    chip: cur.chip,
+    paused: false,
+    msg: "New game.",
+  };
+}
+
+/**
+ * Leave dialog outcomes.
+ * Save & exit keeps the live session so `/practice` can resume it.
+ * End game resets the session and stays at the table.
+ * Cancel stays put with no change.
+ */
+export function applyPracticeLeave(cur: PracticeState, choice: PracticeLeaveChoice): PracticeLeaveResult {
+  if (choice === "save-exit") {
+    return { state: cur, goHome: true, exitFullscreen: true, reset: false };
+  }
+  if (choice === "end") {
+    return { state: resetPracticeSession(cur), goHome: false, exitFullscreen: false, reset: true };
+  }
+  return { state: cur, goHome: false, exitFullscreen: false, reset: false };
+}
+
+export function takeAllPracticeBetsDown(cur: PracticeState): PracticeState {
+  const back = betsOnTable(cur.bets);
+  if (!back) return { ...cur, take: false, msg: "No bets up." };
+  return {
+    ...cur,
+    bank: cur.bank + back,
+    bets: emptyPracticeBets(),
+    betOn: {},
+    take: false,
+    msg: `All bets down $${Math.round(back)}`,
+  };
+}
+
+export function repeatPracticeBets(cur: PracticeState): PracticeState {
+  if (!cur.lastRepeat) return { ...cur, msg: "No previous bets to repeat." };
+  const wealth = cur.bank + betsOnTable(cur.bets);
+  const cost = betsOnTable(cur.lastRepeat);
+  if (wealth < cost) return { ...cur, msg: `Need $${Math.round(cost)} to repeat.` };
+  const next = {
+    ...cur,
+    bets: cloneBets(cur.lastRepeat),
+    betOn: { ...(cur.lastBetOn || {}) },
+    bank: wealth - cost,
+    take: false,
+    msg: "Repeated last bets.",
+  };
+  pruneBetOn(next);
+  return next;
+}
+
 export function usePractice() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const tapSpot = useCallback((spot: PracticeSpot) => {
     patch((cur) => {
-      if (cur.paused) return { ...cur, msg: "Paused — resume or end game." };
+      if (cur.paused) return { ...cur, msg: "Paused — resume or leave." };
       if (cur.offMode) return toggleOne(cur, spot);
       const next = { ...cur, bets: cloneBets(cur.bets), msg: "" };
       const chip = Math.max(next.chip, 1);
@@ -1246,20 +1486,9 @@ export function usePractice() {
   const repeatBets = useCallback(() => {
     patch((cur) => {
       if (cur.paused) return cur;
-      if (!cur.lastRepeat) return { ...cur, msg: "No previous bets to repeat." };
-      const wealth = cur.bank + betsOnTable(cur.bets);
-      const cost = betsOnTable(cur.lastRepeat);
-      if (wealth < cost) return { ...cur, msg: `Need $${Math.round(cost)} to repeat.` };
+      const next = repeatPracticeBets(cur);
+      if (next === cur || next.msg !== "Repeated last bets.") return next;
       pushUndo(cur);
-      const next = {
-        ...cur,
-        bets: cloneBets(cur.lastRepeat),
-        betOn: { ...(cur.lastBetOn || {}) },
-        bank: wealth - cost,
-        take: false,
-        msg: "Repeated last bets.",
-      };
-      pruneBetOn(next);
       return next;
     });
   }, []);
@@ -1290,7 +1519,7 @@ export function usePractice() {
 
   const cycleOff = useCallback(() => {
     patch((cur) => {
-      if (cur.paused) return { ...cur, msg: "Paused — resume or end game." };
+      if (cur.paused) return { ...cur, msg: "Paused — resume or leave." };
       const step = cur.offStep || 0;
       if (step === 0) {
         return {
@@ -1386,7 +1615,7 @@ export function usePractice() {
 
   const cycleDown = useCallback(() => {
     patch((cur) => {
-      if (cur.paused) return { ...cur, msg: "Paused — resume or end game." };
+      if (cur.paused) return { ...cur, msg: "Paused — resume or leave." };
       if (!cur.take) {
         return {
           ...cur,
@@ -1396,17 +1625,10 @@ export function usePractice() {
           msg: "Tap a bet to take it down.",
         };
       }
-      const back = betsOnTable(cur.bets);
-      if (!back) return { ...cur, take: false, msg: "No bets up." };
+      const next = takeAllPracticeBetsDown(cur);
+      if (next.msg === "No bets up.") return next;
       pushUndo(cur);
-      return {
-        ...cur,
-        bank: cur.bank + back,
-        bets: emptyPracticeBets(),
-        betOn: {},
-        take: false,
-        msg: `All bets down $${Math.round(back)}`,
-      };
+      return next;
     });
   }, []);
 
@@ -1483,18 +1705,46 @@ export function usePractice() {
     patch((cur) => ({ ...cur, paused: false, msg: "" }));
   }, []);
 
+  const tapHop = useCallback((key: HopKey) => {
+    patch((cur) => {
+      if (cur.paused) return { ...cur, msg: "Paused — resume or leave." };
+      const result = cur.take ? removeHopBet(cur, key, cur.chip) : placeHopBet(cur, key, cur.chip);
+      if (!result.ok) return result.state.msg ? result.state : { ...cur, msg: result.error };
+      pushUndo(cur);
+      return result.state;
+    });
+  }, []);
+
+  const clearHop = useCallback((key: HopKey) => {
+    patch((cur) => {
+      if (cur.paused) return cur;
+      const result = clearHopBet(cur, key);
+      if (!result.ok) return cur;
+      pushUndo(cur);
+      return result.state;
+    });
+  }, []);
+
+  const clearHops = useCallback(() => {
+    patch((cur) => {
+      if (cur.paused) return cur;
+      const result = clearAllHops(cur);
+      if (!result.ok) return result.state.msg ? result.state : cur;
+      pushUndo(cur);
+      return result.state;
+    });
+  }, []);
+
   const endGame = useCallback(() => {
     const cur = getSnapshot();
     undoStack = [];
-    commit({
-      ...defaultPractice(),
-      buyIn: cur.buyIn,
-      tableMin: cur.tableMin,
-      bank: cur.buyIn,
-      chip: cur.chip,
-      paused: false,
-      msg: "New game.",
-    });
+    commit(resetPracticeSession(cur));
+  }, []);
+
+  const saveAndExit = useCallback(() => {
+    const cur = getSnapshot();
+    save(cur);
+    return applyPracticeLeave(cur, "save-exit");
   }, []);
 
   const setBankSettings = useCallback((buyIn: number, tableMin: number) => {
@@ -1541,6 +1791,10 @@ export function usePractice() {
     pause,
     resume,
     endGame,
+    saveAndExit,
+    tapHop,
+    clearHop,
+    clearHops,
     setBankSettings,
     reset,
   };
