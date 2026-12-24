@@ -1,0 +1,394 @@
+/* Learn hub. Scoped off Practice. Uses existing theme tokens. */
+
+.learn-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.learn-top {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.learn-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.learn-tab {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.45rem 0.4rem;
+  border-radius: 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.82rem;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.learn-tab.is-on {
+  background: var(--gold);
+  color: var(--felt-deep);
+  border-color: var(--gold);
+}
+
+.learn-panel,
+.learn-stack,
+.learn-card,
+.learn-bets,
+.learn-bet {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.learn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.learn-card {
+  padding: 0.85rem 0.8rem 0.95rem;
+}
+
+.learn-lead,
+.learn-bet-note,
+.learn-why,
+.learn-ready {
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.learn-video {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 0.55rem;
+  background: #000;
+  margin: 0.35rem 0 0.55rem;
+}
+
+.learn-video iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.learn-yt {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.learn-phase + .learn-phase {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid color-mix(in srgb, var(--gold) 22%, transparent);
+}
+
+.learn-kicker {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.learn-puck {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 0 0.55rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.learn-puck.is-off {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.learn-puck.is-on {
+  background: var(--gold);
+  color: var(--felt-deep);
+}
+
+.learn-steps {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.learn-bets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.learn-bet {
+  padding: 0.75rem 0.8rem;
+}
+
+.learn-bet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.learn-bet-name {
+  margin: 0;
+  font-weight: 800;
+  font-size: 1.02rem;
+  min-width: 0;
+}
+
+.learn-bet-pays {
+  margin: 0;
+  flex: none;
+  font-weight: 800;
+  color: var(--gold);
+  font-size: 0.88rem;
+  text-align: right;
+}
+
+.learn-bet-edge {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--gold-soft);
+}
+
+.learn-walk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.learn-step-ind {
+  margin: 0;
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.learn-rolls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.learn-dice {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.learn-total {
+  margin: 0 0 0 0.25rem;
+  font-weight: 800;
+  font-size: 1.7rem;
+  line-height: 1;
+  color: var(--gold);
+}
+
+.learn-walk-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.7rem;
+  margin-bottom: 0.75rem;
+}
+
+.learn-active {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.learn-active li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+}
+
+.learn-result {
+  margin: 0;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.learn-result.is-win {
+  color: var(--win);
+}
+
+.learn-result.is-loss {
+  color: var(--danger);
+}
+
+.learn-why {
+  margin: 0 0 0.85rem;
+}
+
+.learn-why strong {
+  color: var(--ink);
+}
+
+.learn-walk-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.learn-nav-btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.learn-nav-btn:disabled {
+  opacity: 0.45;
+}
+
+.learn-practice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  text-align: center;
+  text-decoration: none;
+  padding: 0.55rem 0.7rem;
+}
+
+@media (min-width: 420px) {
+  .learn-tabs.is-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .learn-walk-grid {
+    grid-template-columns: 1.2fr 0.8fr;
+  }
+}
+
+@media (max-height: 520px) {
+  .learn-hub {
+    gap: 0.55rem;
+  }
+
+  .learn-video {
+    max-height: 42vh;
+  }
+}
+
+/* Pit Boss */
+html.dir-A .felt-bg:not(.shell-practice) .learn-tab {
+  border-radius: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: #03140e;
+  font-family: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.92rem;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .learn-tab.is-on {
+  background: #f5b800;
+  border-color: #f5b800;
+  color: #03140e;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .learn-video {
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .learn-bet-name,
+html.dir-A .felt-bg:not(.shell-practice) .learn-total {
+  font-family: var(--font-display);
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .learn-practice {
+  border-radius: 3px;
+}
+
+/* Midnight Arena */
+html.dir-C .felt-bg:not(.shell-practice) .learn-tab {
+  border-radius: 10px;
+  border: 1px solid #41548c;
+  background: rgba(120, 150, 255, 0.05);
+  font-family: var(--font-grotesk), Arial, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-size: 0.78rem;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .learn-tab.is-on {
+  background: #3ddcff;
+  border-color: #3ddcff;
+  color: #050a1a;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .learn-video {
+  border-radius: 10px;
+  border: 1px solid #41548c;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .learn-puck.is-on {
+  background: #3ddcff;
+  color: #050a1a;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .learn-kicker,
+html.dir-C .felt-bg:not(.shell-practice) .learn-step-ind,
+html.dir-C .felt-bg:not(.shell-practice) .learn-bet-edge {
+  font-family: var(--font-space-mono), ui-monospace, monospace;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .learn-practice {
+  border-radius: 8px;
+}

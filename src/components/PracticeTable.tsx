@@ -147,7 +147,7 @@ export function PracticeTable() {
   return (
     <div className="practice-stage">
       <div className="practice-hud">
-        <Link href="/" className="hud-leave">
+        <Link href="/table" className="hud-leave">
           Table
         </Link>
         {!isFull && !fsNudge ? (
