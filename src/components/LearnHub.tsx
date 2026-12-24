@@ -92,7 +92,6 @@ function BasicsSection() {
           <iframe
             src={LEARN_VIDEO.embedSrc}
             title={LEARN_VIDEO.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
             loading="lazy"
             referrerPolicy="strict-origin-when-cross-origin"
