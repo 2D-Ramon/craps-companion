@@ -1705,6 +1705,10 @@ export function usePractice() {
     patch((cur) => ({ ...cur, paused: false, msg: "" }));
   }, []);
 
+  const noteHopsOnOff = useCallback(() => {
+    patch((cur) => ({ ...cur, msg: "Hop bets are one-roll and stay working." }));
+  }, []);
+
   const tapHop = useCallback((key: HopKey) => {
     patch((cur) => {
       if (cur.paused) return { ...cur, msg: "Paused — resume or leave." };
@@ -1795,6 +1799,7 @@ export function usePractice() {
     tapHop,
     clearHop,
     clearHops,
+    noteHopsOnOff,
     setBankSettings,
     reset,
   };

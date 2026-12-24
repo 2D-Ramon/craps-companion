@@ -1011,6 +1011,17 @@ button {
   height: 100%;
 }
 
+.cs-dc-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.cs-dc-cell .cs-dc {
+  height: 100%;
+}
+
 .cs-dc {
   color: #e23b3b;
   gap: 2px;
@@ -1469,6 +1480,27 @@ button.puck {
   .practice-msg:empty,
   .practice-msg { max-height: 12px; overflow: hidden; }
   .practice-rail-bottom { min-height: 40px; }
+}
+
+@media (orientation: landscape) {
+  .cs-dc {
+    justify-content: flex-start;
+    padding: 2px 2px 18px;
+  }
+  .cs-dc-cell .puck-off {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: 2px;
+    width: 16px;
+    height: 16px;
+    font-size: 6px;
+    transform: translateX(-50%);
+  }
+  .cs-dc-lab {
+    font-size: 8px;
+    line-height: 1.05;
+  }
 }
 
 @media (orientation: landscape) and (max-width: 900px) {
@@ -2297,6 +2329,7 @@ html.dir-C .learn-info-place {
     grid-template-columns: 1.2fr 0.8fr;
     grid-template-rows: auto;
   }
+  .cs-dc-cell,
   .cs-dc,
   .cs-hops {
     min-height: 40px;

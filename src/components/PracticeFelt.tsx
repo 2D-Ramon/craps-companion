@@ -278,14 +278,17 @@ export function PracticeFelt({
       ))}
 
       <div className="cs-dc-wrap">
-        <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
-          {!puck.on && !onPuckTap ? <Puck off /> : null}
-          <span className="cs-dc-lab">
-            Don&apos;t Come
-            <br />
-            BAR
-          </span>
-        </Spot>
+        <div className="cs-dc-cell">
+          <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
+            {!puck.on && !onPuckTap ? <Puck off /> : null}
+            <span className="cs-dc-lab">
+              Don&apos;t Come
+              <br />
+              BAR
+            </span>
+          </Spot>
+          {!puck.on && onPuckTap ? <Puck off onTap={onPuckTap} /> : null}
+        </div>
         <button
           type="button"
           className={`cs-spot cs-hops ${hopAmt ? "has-bet" : ""}`}
@@ -296,7 +299,6 @@ export function PracticeFelt({
           <span className="cs-hops-lab">HOPS</span>
           {hopAmt > 0 ? <ChipStack amount={hopAmt} compact /> : null}
         </button>
-        {!puck.on && onPuckTap ? <Puck off onTap={onPuckTap} /> : null}
       </div>
       </div>
 

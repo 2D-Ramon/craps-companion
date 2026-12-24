@@ -25,6 +25,8 @@ import {
   isFeltLearnSpot,
   learnCardForInspect,
   learnFeltTapInspects,
+  HOPS_ONOFF_NOTE,
+  hopsOnOffTapNote,
   learnHopsCard,
   learnHopsTapOpensModal,
   learnInspectAfterChipTap,
@@ -328,6 +330,14 @@ test("place preview uses chip increments and blocks illegal odds", () => {
   assert.equal(buy4.vig, 1);
 });
 
+test("on/off HOPS tap notes that hops stay working and does not open the modal", () => {
+  assert.equal(learnHopsTapOpensModal(false, false, true), false);
+  assert.equal(learnHopsTapOpensModal(true, false, true), false);
+  assert.equal(learnHopsTapOpensModal(true, true, true), false);
+  assert.equal(hopsOnOffTapNote(true), "Hop bets are one-roll and stay working.");
+  assert.equal(hopsOnOffTapNote(false), null);
+});
+
 test("HOPS learner card explains easy and hard hop payouts and edges", () => {
   const card = learnHopsCard();
   assert.equal(card.title, "Hop Bets");
@@ -341,7 +351,12 @@ test("HOPS learner card explains easy and hard hop payouts and edges", () => {
   assert.equal(learnHopsTapOpensModal(false, false, false), true);
   assert.equal(learnHopsTapOpensModal(true, false, false), false);
   assert.equal(learnHopsTapOpensModal(true, true, false), true);
-  assert.equal(learnHopsTapOpensModal(true, false, true), true);
+  assert.equal(learnHopsTapOpensModal(true, false, true), false);
+  assert.equal(learnHopsTapOpensModal(false, false, true), false);
+  assert.equal(hopsOnOffTapNote(true), HOPS_ONOFF_NOTE);
+  assert.equal(hopsOnOffTapNote(false), null);
+  assert.match(HOPS_ONOFF_NOTE, /one-roll/);
+  assert.match(HOPS_ONOFF_NOTE, /stay working/);
 });
 
 test("horn and proposition edges stay at published one-roll rates", () => {

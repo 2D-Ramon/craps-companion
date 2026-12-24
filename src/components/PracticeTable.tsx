@@ -22,6 +22,7 @@ import {
 import {
   learnCardForInspect,
   learnFeltTapInspects,
+  hopsOnOffTapNote,
   learnHopsTapOpensModal,
   learnInspectAfterChipTap,
   learnInspectAfterHudModeToggle,
@@ -66,6 +67,7 @@ export function PracticeTable() {
     tapHop,
     clearHop,
     clearHops,
+    noteHopsOnOff,
     setBankSettings,
   } = usePractice();
   const router = useRouter();
@@ -170,6 +172,12 @@ export function PracticeTable() {
   }
 
   function onHopsTap() {
+    const note = hopsOnOffTapNote(state.offMode);
+    if (note) {
+      setInspect(null);
+      noteHopsOnOff();
+      return;
+    }
     if (!learnHopsTapOpensModal(learnOn, state.take, state.offMode)) {
       setInspect({ kind: "hops" });
       return;

@@ -302,17 +302,25 @@ export function learnFeltTapInspects(
   return learnOn && !take && !offMode;
 }
 
+export const HOPS_ONOFF_NOTE = "Hop bets are one-roll and stay working.";
+
 /**
  * HOPS opens the hop window in REMOVE/Down so chips can come off cleanly.
  * In PLACE with Learn on, the tap inspects first.
+ * on/off never opens the window: hops are one-roll and stay working.
  */
 export function learnHopsTapOpensModal(
   learnOn: boolean,
   take: boolean,
   offMode: boolean,
 ): boolean {
+  if (offMode) return false;
   if (!learnOn) return true;
-  return take || offMode;
+  return take;
+}
+
+export function hopsOnOffTapNote(offMode: boolean): string | null {
+  return offMode ? HOPS_ONOFF_NOTE : null;
 }
 
 export function learnHopsCard(): LearnCard {
