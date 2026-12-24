@@ -287,6 +287,8 @@ button {
   gap: 6px;
   min-height: 36px;
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .practice-hud .hud-stat {
@@ -1268,6 +1270,7 @@ button.puck {
   margin-left: auto;
   display: flex;
   gap: 6px;
+  min-width: 0;
 }
 
 .rail-actions button,
@@ -1406,12 +1409,62 @@ button.puck {
 }
 
 @media (max-height: 420px) {
-  .practice-hud { min-height: 32px; gap: 6px; }
+  .practice-hud { min-height: 32px; gap: 4px; }
   .hud-roll, .hud-mode { height: 32px; }
   .hud-leave, .hud-learn { height: 28px; }
   .practice-msg:empty,
   .practice-msg { max-height: 12px; overflow: hidden; }
   .practice-rail-bottom { min-height: 40px; }
+}
+
+@media (orientation: landscape) and (max-width: 900px) {
+  .practice-hud {
+    gap: 3px;
+  }
+  .practice-hud .hud-stat,
+  .hud-stat,
+  .hud-puck {
+    padding-right: 4px;
+  }
+  .hud-puck {
+    padding-left: 4px;
+  }
+  .hud-dice {
+    gap: 3px;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .hud-dice .die-face {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  .hud-pl {
+    min-width: 3.1rem;
+    padding: 3px 5px;
+    font-size: 14px;
+  }
+  .hud-full {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .hud-learn {
+    min-width: 44px;
+    padding: 0 5px;
+  }
+  .hud-mode {
+    width: 62px;
+  }
+  .hud-roll {
+    width: 70px;
+    font-size: 14px;
+  }
+  .hud-wait {
+    max-width: 7.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 760px) {
@@ -1422,8 +1475,14 @@ button.puck {
     flex-wrap: wrap;
     gap: 6px;
   }
+  .rail-actions {
+    margin-left: 0;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   .rail-actions button {
-    padding: 0 8px;
+    padding: 0 7px;
   }
 }
 
@@ -2171,10 +2230,21 @@ html.dir-C .learn-info-place {
   .cs-lines { grid-column: 1 / -1; grid-row: 3; }
   .practice-rail-bottom {
     flex-wrap: wrap;
+    gap: 4px;
   }
   .chip-tray {
     gap: 6px;
     flex-wrap: wrap;
+  }
+  .rail-actions {
+    margin-left: 0;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .rail-actions button {
+    padding: 0 7px;
+    font-size: 10px;
   }
   .learn-info {
     bottom: 118px;
