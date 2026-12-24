@@ -763,7 +763,7 @@ button {
 
 .cs-top {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1.08fr)) minmax(112px, 0.98fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr)) 76px;
   grid-template-rows: 1fr;
   gap: 5px;
   min-height: 0;
@@ -961,7 +961,6 @@ button {
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
 }
 
 .cs-num-word {
@@ -1004,7 +1003,8 @@ button {
 .cs-dc-wrap {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 1fr;
   gap: 4px;
   min-width: 0;
   min-height: 0;
@@ -2285,17 +2285,17 @@ html.dir-C .learn-info-place {
     grid-template-rows: 1fr 1fr auto;
     gap: 3px;
   }
-  .cs-num-word {
-    font-size: clamp(16px, 4.2vw, 24px);
+  .cs-num-mid {
+    overflow: visible;
   }
   .cs-num-word.slant {
-    font-size: clamp(13px, 3.6vw, 18px);
-    transform: skewX(-8deg);
+    transform: skewX(-8deg) scaleX(0.68);
   }
   .cs-dc-wrap {
     grid-column: 1 / -1;
     min-height: 40px;
     grid-template-columns: 1.2fr 0.8fr;
+    grid-template-rows: auto;
   }
   .cs-dc,
   .cs-hops {
@@ -2447,6 +2447,7 @@ html.dir-C .learn-info-place {
 }
 
 .hop-cell-main {
+  position: relative;
   width: 100%;
   min-height: 64px;
   display: flex;
@@ -2594,15 +2595,55 @@ html.dir-C .leave-save {
 }
 
 @media (orientation: landscape) and (max-height: 420px) {
-  .hop-grid {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+  .hop-modal {
+    padding: 4px 8px 6px;
   }
-  .hop-cell-main {
-    min-height: 52px;
-    padding: 4px 2px 6px;
+  .hop-modal-bar {
+    align-items: center;
   }
   .hop-modal h2 { font-size: 15px; }
-  .hop-modal-note { font-size: 11px; margin: 4px 0; }
+  .hop-modal-note { font-size: 11px; margin: 2px 0 4px; }
+  .hop-modal-body {
+    overflow: hidden;
+    gap: 4px;
+  }
+  .hop-modal h3 {
+    margin: 0 0 3px;
+    font-size: 11px;
+  }
+  .hop-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .hop-cell-main {
+    min-height: 42px;
+    height: 42px;
+    padding: 2px 2px 3px;
+    gap: 0;
+  }
+  .hop-pips .cs-die {
+    width: 12px;
+    height: 12px;
+  }
+  .hop-pair { font-size: 10px; }
+  .hop-pay { font-size: 9px; }
+  .hop-cell-main .table-chip {
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    transform: translateX(-50%);
+    min-width: 28px;
+    height: 16px;
+    font-size: 10px;
+    padding: 0 4px;
+  }
+  .hop-modal-act {
+    margin-top: 4px;
+  }
+  .hop-clear,
+  .hop-done {
+    min-height: 32px;
+  }
 }
 
 @media (max-width: 390px) {
