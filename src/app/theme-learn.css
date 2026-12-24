@@ -138,6 +138,15 @@
   color: var(--felt-deep);
 }
 
+.learn-line {
+  margin: 0.55rem 0 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
 .learn-steps {
   margin: 0;
   padding-left: 1.15rem;
@@ -384,6 +393,7 @@ html.dir-C .felt-bg:not(.shell-practice) .learn-puck.is-on {
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .learn-kicker,
+html.dir-C .felt-bg:not(.shell-practice) .learn-line,
 html.dir-C .felt-bg:not(.shell-practice) .learn-step-ind,
 html.dir-C .felt-bg:not(.shell-practice) .learn-bet-edge {
   font-family: var(--font-space-mono), ui-monospace, monospace;

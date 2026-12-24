@@ -215,3 +215,70 @@ export function walkthroughStepLabel(n: number, total = WALKTHROUGH_STEP_COUNT):
 export function isLearnSectionId(value: string): value is LearnSectionId {
   return LEARN_SECTIONS.some((s) => s.id === value);
 }
+
+export type LearnLineBullet = {
+  prefix?: string;
+  strong: string;
+  rest: string;
+};
+
+export type LearnShooterPhase = {
+  kicker: string;
+  puck: "Puck OFF" | "Puck ON";
+  pass: LearnLineBullet[];
+  dont: LearnLineBullet[];
+};
+
+/** Basics copy for "How a shooter's turn works" — Pass Line and Don't Pass. */
+export const LEARN_SHOOTER_TURN = {
+  lead: "Craps is two phases. The puck tells you which one you are in.",
+  comeOut: {
+    kicker: "Come-out roll",
+    puck: "Puck OFF",
+    pass: [
+      { strong: "7 or 11", rest: " wins the Pass Line. The shooter keeps the dice." },
+      {
+        strong: "2, 3, or 12",
+        rest: " is craps. Pass Line loses. The shooter still rolls again.",
+      },
+      {
+        strong: "4, 5, 6, 8, 9, or 10",
+        rest: " sets the Point. The puck flips ON that number.",
+      },
+    ],
+    dont: [
+      { strong: "2 or 3", rest: " wins Don't Pass." },
+      { strong: "7 or 11", rest: " loses Don't Pass." },
+      { strong: "12", rest: " is a push (bar 12)." },
+      { strong: "4, 5, 6, 8, 9, or 10", rest: " sets the Point." },
+    ],
+  },
+  point: {
+    kicker: "Point phase",
+    puck: "Puck ON",
+    pass: [
+      {
+        strong: "Point",
+        rest: " before a 7 and Pass Line wins. The puck flips OFF and a new come-out begins.",
+        prefix: "Roll the ",
+      },
+      {
+        strong: "7-out",
+        rest: " ends the shooter's turn. Pass Line loses, the puck flips OFF, and the dice pass to the next shooter.",
+        prefix: "A ",
+      },
+    ],
+    dont: [
+      {
+        strong: "7",
+        rest: " rolls before the Point (7-out).",
+        prefix: "Don't Pass wins if a ",
+      },
+      {
+        strong: "Point",
+        rest: " repeats before a 7.",
+        prefix: "Don't Pass loses if the ",
+      },
+    ],
+  },
+} as const;

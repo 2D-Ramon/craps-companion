@@ -6,10 +6,12 @@ import { DiceFace } from "@/components/DiceFace";
 import {
   LEARN_BETS,
   LEARN_SECTIONS,
+  LEARN_SHOOTER_TURN,
   LEARN_VIDEO,
   WALKTHROUGH_STEP_COUNT,
   WALKTHROUGH_STEPS,
   walkthroughStepLabel,
+  type LearnLineBullet,
   type LearnSectionId,
 } from "@/lib/learn";
 
@@ -86,7 +88,22 @@ export function LearnHub() {
   );
 }
 
+function LineBullets({ items }: { items: readonly LearnLineBullet[] }) {
+  return (
+    <ol className="learn-steps">
+      {items.map((item) => (
+        <li key={`${item.prefix ?? ""}${item.strong}${item.rest}`}>
+          {item.prefix}
+          <strong>{item.strong}</strong>
+          {item.rest}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function BasicsSection() {
+  const turn = LEARN_SHOOTER_TURN;
   return (
     <div className="learn-stack">
       <section className="pit-card learn-card">
@@ -112,39 +129,24 @@ function BasicsSection() {
 
       <section className="pit-card learn-card">
         <h2>How a shooter&apos;s turn works</h2>
-        <p className="learn-lead">
-          Craps is two phases. The puck tells you which one you are in.
-        </p>
+        <p className="learn-lead">{turn.lead}</p>
 
         <article className="learn-phase">
-          <p className="learn-kicker">Come-out roll</p>
-          <p className="learn-puck is-off">Puck OFF</p>
-          <ol className="learn-steps">
-            <li>
-              <strong>7 or 11</strong> wins the Pass Line. The shooter keeps the dice.
-            </li>
-            <li>
-              <strong>2, 3, or 12</strong> is craps. Pass Line loses. The shooter still rolls again.
-            </li>
-            <li>
-              <strong>4, 5, 6, 8, 9, or 10</strong> sets the Point. The puck flips ON that number.
-            </li>
-          </ol>
+          <p className="learn-kicker">{turn.comeOut.kicker}</p>
+          <p className="learn-puck is-off">{turn.comeOut.puck}</p>
+          <p className="learn-line">Pass Line</p>
+          <LineBullets items={turn.comeOut.pass} />
+          <p className="learn-line">Don&apos;t Pass</p>
+          <LineBullets items={turn.comeOut.dont} />
         </article>
 
         <article className="learn-phase">
-          <p className="learn-kicker">Point phase</p>
-          <p className="learn-puck is-on">Puck ON</p>
-          <ol className="learn-steps">
-            <li>
-              Roll the <strong>Point</strong> before a 7 and Pass Line wins. The puck flips OFF and a
-              new come-out begins.
-            </li>
-            <li>
-              A <strong>7-out</strong> ends the shooter&apos;s turn. Pass Line loses, the puck flips
-              OFF, and the dice pass to the next shooter.
-            </li>
-          </ol>
+          <p className="learn-kicker">{turn.point.kicker}</p>
+          <p className="learn-puck is-on">{turn.point.puck}</p>
+          <p className="learn-line">Pass Line</p>
+          <LineBullets items={turn.point.pass} />
+          <p className="learn-line">Don&apos;t Pass</p>
+          <LineBullets items={turn.point.dont} />
         </article>
       </section>
     </div>

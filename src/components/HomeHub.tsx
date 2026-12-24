@@ -93,7 +93,19 @@ export function HomeHub() {
             <li key={r.n} className="home-rule-item">
               <p className="home-rule-n">Rule {r.n}</p>
               <p className="font-semibold mt-0.5">{r.title}</p>
-              <p className="text-sm text-muted mt-1">{r.body}</p>
+              <p className="text-sm text-muted mt-1">
+                {r.parts
+                  ? r.parts.map((part, i) =>
+                      part.kind === "link" ? (
+                        <Link key={`${part.href}-${i}`} href={part.href} className="home-rule-link">
+                          {part.text}
+                        </Link>
+                      ) : (
+                        <span key={`text-${i}`}>{part.text}</span>
+                      ),
+                    )
+                  : r.body}
+              </p>
             </li>
           ))}
         </ol>

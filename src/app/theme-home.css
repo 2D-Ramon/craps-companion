@@ -98,6 +98,19 @@
   line-height: 1.35;
 }
 
+.home-rule-link {
+  color: var(--gold);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  text-decoration-thickness: 1.5px;
+}
+
+.home-rule-link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 .learn-tabs.is-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -128,4 +141,9 @@ html.dir-C .felt-bg:not(.shell-practice) .home-quick-link {
 
 html.dir-C .felt-bg:not(.shell-practice) .home-kicker {
   font-family: var(--font-space-mono), ui-monospace, monospace;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .home-rule-link,
+html.dir-C .felt-bg:not(.shell-practice) .home-rule-link {
+  color: var(--gold);
 }

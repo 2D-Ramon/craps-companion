@@ -8,7 +8,31 @@ export const RAIL_ETIQUETTE_RULES: { n: number; body: string }[] = [
   { n: 7, body: "Keep your bets clear and tip the crew." },
 ];
 
-export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
+export const RULE_5_TABLE_HREF = "/table?strategy=track";
+export const RULE_5_PRACTICE_HREF = "/practice";
+export const RULE_5_TABLE_LABEL = "Table (track only)";
+export const RULE_5_PRACTICE_LABEL = "Practice table";
+export const RULE_5_BODY =
+  "Any way you can, but we built the Table (track only) and Practice table that are perfect for testing strategies!";
+
+export type RuleBodyPart =
+  | { kind: "text"; text: string }
+  | { kind: "link"; text: string; href: string };
+
+export const RULE_5_PARTS: RuleBodyPart[] = [
+  { kind: "text", text: "Any way you can, but we built the " },
+  { kind: "link", text: RULE_5_TABLE_LABEL, href: RULE_5_TABLE_HREF },
+  { kind: "text", text: " and " },
+  { kind: "link", text: RULE_5_PRACTICE_LABEL, href: RULE_5_PRACTICE_HREF },
+  { kind: "text", text: " that are perfect for testing strategies!" },
+];
+
+export const CRAPS_RULES: {
+  n: number;
+  title: string;
+  body: string;
+  parts?: RuleBodyPart[];
+}[] = [
   {
     n: 1,
     title: "Set your win goal",
@@ -32,7 +56,8 @@ export const CRAPS_RULES: { n: number; title: string; body: string }[] = [
   {
     n: 5,
     title: "Test them first",
-    body: "Bubble craps, app games, watching and tracking at a casino, rolling at home.",
+    body: RULE_5_BODY,
+    parts: RULE_5_PARTS,
   },
   {
     n: 6,
