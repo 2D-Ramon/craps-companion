@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   LEARN_BETS,
   LEARN_SECTIONS,
+  LEARN_SHOOTER_TURN,
   LEARN_VIDEO,
   WALKTHROUGH_STEP_COUNT,
   WALKTHROUGH_STEPS,
@@ -129,6 +130,24 @@ test("walkthrough is six steps with matching dice, puck, and payout math", () =>
   assert.equal(s6.rolls[1]?.puckAfter, "OFF");
   assert.match(s6.why, /ON 4/);
   assert.equal(s6.result, -10);
+});
+
+test("basics cover Don't Pass on come-out and point phases", () => {
+  const comeOut = LEARN_SHOOTER_TURN.comeOut;
+  assert.equal(comeOut.puck, "Puck OFF");
+  assert.equal(comeOut.kicker, "Come-out roll");
+  const comeOutDont = comeOut.dont.map((b) => `${b.prefix ?? ""}${b.strong}${b.rest}`).join(" ");
+  assert.match(comeOutDont, /2 or 3 wins Don't Pass/);
+  assert.match(comeOutDont, /7 or 11 loses Don't Pass/);
+  assert.match(comeOutDont, /12 is a push \(bar 12\)/);
+  assert.match(comeOutDont, /4, 5, 6, 8, 9, or 10 sets the Point/);
+
+  const point = LEARN_SHOOTER_TURN.point;
+  assert.equal(point.puck, "Puck ON");
+  assert.equal(point.kicker, "Point phase");
+  const pointDont = point.dont.map((b) => `${b.prefix ?? ""}${b.strong}${b.rest}`).join(" ");
+  assert.match(pointDont, /Don't Pass wins if a 7 rolls before the Point \(7-out\)/);
+  assert.match(pointDont, /Don't Pass loses if the Point repeats before a 7/);
 });
 
 test("rail rules still expose all twelve discipline rules", () => {

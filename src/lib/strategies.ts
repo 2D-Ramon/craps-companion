@@ -52,6 +52,24 @@ export function isBuiltin(id: string): id is BuiltinStrategyId {
   return (STRATEGIES as string[]).includes(id);
 }
 
+/** Buy-in default when `/table` has no usable `?strategy=` value. */
+export const DEFAULT_BUYIN_STRATEGY: BuiltinStrategyId = "place-68";
+
+/**
+ * Resolve `/table?strategy=` for the buy-in picker.
+ * Valid built-in or saved custom ids win; missing or unknown values fall back.
+ */
+export function tableStrategyFromQuery(
+  value: string | string[] | null | undefined,
+  customIds: readonly string[] = [],
+): StrategyId {
+  const raw = (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+  if (!raw) return DEFAULT_BUYIN_STRATEGY;
+  if (isBuiltin(raw)) return raw;
+  if (customIds.includes(raw)) return raw;
+  return DEFAULT_BUYIN_STRATEGY;
+}
+
 export function strategyLabel(id: StrategyId, customs: CustomStrategy[] = []): string {
   if (isBuiltin(id)) return STRATEGY_LABEL[id];
   return customs.find((c) => c.id === id)?.name ?? "Custom strategy";
