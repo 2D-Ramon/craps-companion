@@ -16,18 +16,6 @@
   min-width: 0;
 }
 
-.learn-hub .look-switch {
-  padding: 0.5rem 0.65rem 0.6rem;
-}
-
-.learn-hub .look-switch-kicker {
-  margin-bottom: 0.3rem;
-}
-
-.learn-hub .look-switch button {
-  min-height: 44px;
-}
-
 .learn-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -317,8 +305,8 @@
 }
 
 @media (min-width: 420px) {
-  .learn-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .learn-tabs.is-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .learn-walk-grid {

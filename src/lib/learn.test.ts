@@ -12,12 +12,13 @@ import {
 import { passOddsPays, placePays } from "./payouts";
 import { CRAPS_RULES } from "./rules";
 
-test("learn hub has four sections", () => {
+test("learn hub has three education sections", () => {
   assert.deepEqual(
     LEARN_SECTIONS.map((s) => s.label),
-    ["Basics", "Bets & Payouts", "Walkthrough", "Rail Rules"],
+    ["Basics", "Bets & Payouts", "Walkthrough"],
   );
   assert.equal(isLearnSectionId("walkthrough"), true);
+  assert.equal(isLearnSectionId("rail"), false);
   assert.equal(isLearnSectionId("practice"), false);
 });
 
@@ -117,10 +118,16 @@ test("walkthrough is six steps with matching dice, puck, and payout math", () =>
   assert.equal(s5.rolls[0]?.a, 6);
   assert.equal(s5.rolls[0]?.b, 5);
   assert.equal(s5.result, 10);
+  assert.match(s5.why, /Place 8/);
+  assert.match(s5.why, /OFF/);
+  assert.equal(s5.bets.find((b) => b.name.startsWith("Place 8"))?.amount, 12);
 
   assert.equal(s6.puck, "OFF");
   assert.equal(s6.rolls[0]?.total, 4);
+  assert.equal(s6.rolls[0]?.puckAfter, "ON 4");
   assert.equal(s6.rolls[1]?.total, 7);
+  assert.equal(s6.rolls[1]?.puckAfter, "OFF");
+  assert.match(s6.why, /ON 4/);
   assert.equal(s6.result, -10);
 });
 

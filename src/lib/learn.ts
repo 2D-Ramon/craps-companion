@@ -5,7 +5,6 @@ export const LEARN_SECTIONS = [
   { id: "basics", label: "Basics" },
   { id: "bets", label: "Bets & Payouts" },
   { id: "walkthrough", label: "Walkthrough" },
-  { id: "rail", label: "Rail Rules" },
 ] as const;
 
 export type LearnSectionId = (typeof LEARN_SECTIONS)[number]["id"];
@@ -97,6 +96,7 @@ export type WalkRoll = {
   b: Die;
   total: number;
   label: string;
+  puckAfter?: "OFF" | `ON ${Box}`;
 };
 
 export type WalkBet = {
@@ -180,26 +180,29 @@ export const WALKTHROUGH_STEPS: WalkStep[] = [
     title: "Yo — 11 on the come-out",
     puck: "OFF",
     rolls: [{ a: 6, b: 5, total: 11, label: "Come-out" }],
-    bets: [{ name: "Pass Line", amount: PASS_STAKE }],
+    bets: [
+      { name: "Pass Line", amount: PASS_STAKE },
+      { name: "Place 8 (off on come-out)", amount: PLACE_8_STAKE },
+    ],
     result: PASS_STAKE,
     resultLabel: `+$${PASS_STAKE} Pass Line`,
-    why: "A new come-out with the puck still OFF. Eleven is a natural, so the $10 Pass Line wins immediately and the puck stays OFF.",
+    why: "A new come-out with the puck OFF. The $12 Place 8 is still on the layout from the last point, but it is OFF, so this 11 does not pay it. Eleven is a natural: Pass Line wins +$10 and the puck stays OFF.",
   },
   {
     n: 6,
     title: "Seven-out",
     puck: "OFF",
     rolls: [
-      { a: 3, b: 1, total: 4, label: "Come-out — point 4" },
-      { a: 4, b: 3, total: 7, label: "Point phase — 7-out" },
+      { a: 3, b: 1, total: 4, label: "Come-out — point 4", puckAfter: "ON 4" },
+      { a: 4, b: 3, total: 7, label: "Point phase — 7-out", puckAfter: "OFF" },
     ],
     bets: [
       { name: "Pass Line", amount: PASS_STAKE },
-      { name: "Point bets", amount: 0 },
+      { name: "Place 8 (off on come-out)", amount: PLACE_8_STAKE },
     ],
     result: -PASS_STAKE,
     resultLabel: `-$${PASS_STAKE} Pass Line`,
-    why: "The come-out 4 sets the point and the puck ON 4. The next roll is 7, a seven-out: Pass Line and point bets lose, the puck flips OFF, and the dice pass.",
+    why: "The come-out 4 sets the point, so the puck flips ON 4. Place 8 stays OFF on that come-out. The next roll is 7: Pass Line loses, any working point bets lose, the puck flips OFF, and the dice pass.",
   },
 ];
 

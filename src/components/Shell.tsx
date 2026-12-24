@@ -4,20 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { TabIcon } from "@/components/TabIcon";
+import { APP_TABS, tabIsActive } from "@/lib/nav";
 import { pausePractice } from "@/lib/practice";
 import { useStore } from "@/lib/store";
-
-const TABS = [
-  { href: "/", label: "Table", match: (p: string) => p === "/" || p.startsWith("/live") },
-  { href: "/stats", label: "Stats" },
-  { href: "/history", label: "History" },
-  {
-    href: "/learn",
-    label: "Learn",
-    match: (p: string) => p === "/learn" || p.startsWith("/learn/") || p === "/rules",
-  },
-  { href: "/practice", label: "Practice" },
-];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -67,8 +56,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         }
       >
         <div className="max-w-lg mx-auto grid grid-cols-5 text-center">
-          {TABS.map((t) => {
-            const on = t.match ? t.match(path) : path === t.href;
+          {APP_TABS.map((t) => {
+            const on = tabIsActive(t.id, path);
             if (practice) {
               return (
                 <Link

@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { DiceFace } from "@/components/DiceFace";
-import { LookSwitch } from "@/components/LookSwitch";
 import {
   LEARN_BETS,
   LEARN_SECTIONS,
@@ -13,26 +12,28 @@ import {
   walkthroughStepLabel,
   type LearnSectionId,
 } from "@/lib/learn";
-import { CRAPS_RULES } from "@/lib/rules";
 
 export function LearnHub() {
   const [section, setSection] = useState<LearnSectionId>("basics");
   const tablistId = useId();
+  const refs = useRef<Partial<Record<LearnSectionId, HTMLButtonElement | null>>>({});
+
+  function select(next: LearnSectionId, focus = false) {
+    setSection(next);
+    if (focus) queueMicrotask(() => refs.current[next]?.focus());
+  }
 
   function moveTab(from: LearnSectionId, dir: -1 | 1) {
     const i = LEARN_SECTIONS.findIndex((s) => s.id === from);
     const next = LEARN_SECTIONS[(i + dir + LEARN_SECTIONS.length) % LEARN_SECTIONS.length];
-    if (next) setSection(next.id);
+    if (next) select(next.id, true);
   }
 
   return (
     <div className="learn-hub">
-      <div className="learn-top">
-        <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">Learn</h1>
-        <LookSwitch />
-      </div>
+      <h1 className="font-[family-name:var(--font-display)] text-2xl text-gold">Learn</h1>
 
-      <div className="learn-tabs" role="tablist" aria-label="Learn sections" id={tablistId}>
+      <div className="learn-tabs is-three" role="tablist" aria-label="Learn sections" id={tablistId}>
         {LEARN_SECTIONS.map((item) => {
           const selected = section === item.id;
           return (
@@ -45,7 +46,10 @@ export function LearnHub() {
               aria-controls={`${tablistId}-panel-${item.id}`}
               tabIndex={selected ? 0 : -1}
               className={selected ? "learn-tab is-on" : "learn-tab"}
-              onClick={() => setSection(item.id)}
+              ref={(node) => {
+                refs.current[item.id] = node;
+              }}
+              onClick={() => select(item.id)}
               onKeyDown={(event) => {
                 if (event.key === "ArrowRight" || event.key === "ArrowDown") {
                   event.preventDefault();
@@ -55,10 +59,10 @@ export function LearnHub() {
                   moveTab(item.id, -1);
                 } else if (event.key === "Home") {
                   event.preventDefault();
-                  setSection(LEARN_SECTIONS[0].id);
+                  select(LEARN_SECTIONS[0].id, true);
                 } else if (event.key === "End") {
                   event.preventDefault();
-                  setSection(LEARN_SECTIONS[LEARN_SECTIONS.length - 1].id);
+                  select(LEARN_SECTIONS[LEARN_SECTIONS.length - 1].id, true);
                 }
               }}
             >
@@ -77,7 +81,6 @@ export function LearnHub() {
         {section === "basics" ? <BasicsSection /> : null}
         {section === "bets" ? <BetsSection /> : null}
         {section === "walkthrough" ? <WalkthroughSection /> : null}
-        {section === "rail" ? <RailSection /> : null}
       </div>
     </div>
   );
@@ -200,6 +203,11 @@ function WalkthroughSection() {
                   <DiceFace n={roll.b} size={48} />
                   <p className="learn-total">{roll.total}</p>
                 </div>
+                {roll.puckAfter ? (
+                  <p className={roll.puckAfter === "OFF" ? "learn-puck is-off" : "learn-puck is-on"}>
+                    Puck {roll.puckAfter}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -262,34 +270,6 @@ function WalkthroughSection() {
       <Link href="/practice" className="pit-btn pit-btn-gold learn-practice">
         Try it on the Practice Table
       </Link>
-    </div>
-  );
-}
-
-function RailSection() {
-  return (
-    <div className="learn-stack">
-      <div className="pit-card learn-card">
-        <p className="font-semibold text-gold">How this app works at the rail</p>
-        <ol className="list-decimal pl-4 text-muted space-y-1">
-          <li>Buy in on Table. Pick or create the strategy you will actually bet.</li>
-          <li>Phones are usually banned on the rail — step away, tap the two dice or the total.</li>
-          <li>Glance puck, last roll, bank, session P/L. Then get back.</li>
-          <li>History replays those exact dice on other systems. Practice is a full layout with computer dice.</li>
-        </ol>
-      </div>
-      <p className="text-sm text-muted">
-        Below are discipline rules, not a betting system. Strategies live on the buy-in screen.
-      </p>
-      <ol className="space-y-3">
-        {CRAPS_RULES.map((r) => (
-          <li key={r.n} className="rounded-xl border border-gold/20 bg-black/25 px-3 py-3">
-            <p className="text-gold text-xs tracking-widest uppercase">Rule {r.n}</p>
-            <p className="font-semibold mt-0.5">{r.title}</p>
-            <p className="text-sm text-muted mt-1">{r.body}</p>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }
