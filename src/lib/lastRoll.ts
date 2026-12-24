@@ -1,4 +1,13 @@
-import type { CustomStrategy, OpenBets, Puck, PuckMark, Roll, StrategyId, TableRules } from "./types";
+import type {
+  CustomStrategy,
+  OpenBets,
+  Puck,
+  PuckMark,
+  Roll,
+  Session,
+  StrategyId,
+  TableRules,
+} from "./types";
 import { emptyBets, settle, upFrontVigCharge, workingAmount, type SettleMark } from "./payouts";
 import type { HitMap } from "./strategyEngine";
 import {
@@ -172,6 +181,56 @@ export function replayTable(input: {
     lastShooter,
     lastShooterPnl,
   };
+}
+
+/** Rebuild a session from its rolls and puck marks. Undo, edit, reload, and History share this. */
+export function rebuildSession(
+  base: Session,
+  rolls: readonly Roll[],
+  customs: CustomStrategy[] = [],
+): Session {
+  const played = replayTable({
+    strategyId: base.strategyId,
+    table: base.table,
+    rolls,
+    customs,
+    startPuck: base.startPuck,
+    puckMarks: base.puckMarks,
+    buyIn: base.buyIn,
+  });
+  return {
+    ...base,
+    rolls: played.rolls,
+    puck: played.puck,
+    bets: played.bets,
+    pnl: played.pnl,
+    shooterPnl: played.shooterPnl,
+    shooter: played.shooter,
+    bankroll: base.buyIn + played.pnl,
+    hitCounts: played.hits,
+    lastShooter: played.lastShooter,
+    lastShooterPnl: played.lastShooterPnl,
+    puckMarks: (base.puckMarks ?? []).filter((m) => m.atRoll <= rolls.length),
+  };
+}
+
+/**
+ * Replace the puck correction at the current roll index, then rebuild.
+ * A second "Set the puck" at the same index overwrites the mistaken mark
+ * instead of charging up-front vig again on top of the live stack.
+ */
+export function correctSessionPuck(
+  session: Session,
+  on: boolean,
+  point: 4 | 5 | 6 | 8 | 9 | 10 | undefined,
+  customs: CustomStrategy[] = [],
+): Session {
+  const puck: Puck = on && point ? { on: true, point } : { on: false };
+  const puckMarks = [
+    ...(session.puckMarks ?? []).filter((m) => m.atRoll !== session.rolls.length),
+    { atRoll: session.rolls.length, puck },
+  ];
+  return rebuildSession({ ...session, puckMarks }, session.rolls, customs);
 }
 
 /**
