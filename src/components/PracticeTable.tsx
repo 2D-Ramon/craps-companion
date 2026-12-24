@@ -17,9 +17,19 @@ import {
   spotAmount,
   usePractice,
 } from "@/lib/practice";
+import {
+  learnCardForInspect,
+  learnFeltTapInspects,
+  learnInspectAfterChipTap,
+  learnInspectAfterHudModeToggle,
+  learnTapInspects,
+  previewLearnPlace,
+  type LearnControlId,
+  type LearnInspect,
+} from "@/lib/practiceLearn";
 import { trueDie } from "@/lib/dice";
 import { money } from "@/lib/format";
-import type { Die } from "@/lib/types";
+import type { Die, PracticeSpot, PracticeState } from "@/lib/types";
 
 export function PracticeTable() {
   const {
@@ -50,6 +60,8 @@ export function PracticeTable() {
   const [minDraft, setMinDraft] = useState(String(state.tableMin));
   const [isFull, setIsFull] = useState(false);
   const [fsNudge, setFsNudge] = useState(true);
+  const [learnOn, setLearnOn] = useState(false);
+  const [inspect, setInspect] = useState<LearnInspect | null>(null);
   const lock = useRef(false);
   const ivRef = useRef<number>(0);
 
@@ -125,6 +137,33 @@ export function PracticeTable() {
     window.scrollTo(0, 0);
   }
 
+  function inspectIfLearn(next: LearnInspect) {
+    if (!learnTapInspects(learnOn)) return;
+    setInspect(next);
+  }
+
+  function onFeltTap(spot: PracticeSpot) {
+    if (learnFeltTapInspects(learnOn, state.take, state.offMode)) {
+      setInspect({ kind: "spot", spot });
+      return;
+    }
+    tapSpot(spot);
+  }
+
+  function placeFromLearn() {
+    if (!inspect || inspect.kind !== "spot") return;
+    const preview = previewLearnPlace(state, inspect.spot);
+    if (!preview.legal) return;
+    if (state.take || state.offMode) setChip(state.chip);
+    tapSpot(inspect.spot);
+  }
+
+  function onControl(id: LearnControlId, action: () => void) {
+    if (id === "down" || id === "onoff") setInspect(null);
+    else inspectIfLearn({ kind: "control", id });
+    action();
+  }
+
   function roll() {
     if (lock.current || paused) return;
     lock.current = true;
@@ -157,8 +196,24 @@ export function PracticeTable() {
         ) : null}
         <button
           type="button"
+          className={`hud-learn ${learnOn ? "on" : ""}`}
+          aria-pressed={learnOn}
+          aria-label={learnOn ? "Learn on" : "Learn off"}
+          onClick={() => {
+            setLearnOn((on) => {
+              if (on) setInspect(null);
+              return !on;
+            });
+          }}
+        >
+          <span>Learn</span>
+          <b>{learnOn ? "ON" : "OFF"}</b>
+        </button>
+        <button
+          type="button"
           className="hud-stat hud-bank-btn"
           onClick={() => {
+            inspectIfLearn({ kind: "control", id: "bank" });
             setBuyDraft(String(state.buyIn || state.bank));
             setMinDraft(String(state.tableMin || 5));
             setSettings(true);
@@ -203,10 +258,21 @@ export function PracticeTable() {
           <b className={overall >= 0 ? "text-win" : "text-danger"}>{money(overall, true)}</b>
         </div>
         <div className={`hud-dice ${rolling ? "is-rolling" : ""}`}>
-          <div className="hud-puck">
-            <span>{state.puck.on ? "Puck on" : "Puck off"}</span>
-            <b>{state.puck.on ? `POINT ${state.puck.point}` : "COME OUT"}</b>
-          </div>
+          {learnOn ? (
+            <button
+              type="button"
+              className="hud-puck hud-puck-btn"
+              onClick={() => setInspect({ kind: "puck" })}
+            >
+              <span>{state.puck.on ? "Puck on" : "Puck off"}</span>
+              <b>{state.puck.on ? `POINT ${state.puck.point}` : "COME OUT"}</b>
+            </button>
+          ) : (
+            <div className="hud-puck">
+              <span>{state.puck.on ? "Puck on" : "Puck off"}</span>
+              <b>{state.puck.on ? `POINT ${state.puck.point}` : "COME OUT"}</b>
+            </div>
+          )}
           {last ? (
             <>
               <DiceFace n={last.a} size={34} rolling={rolling} />
@@ -230,7 +296,10 @@ export function PracticeTable() {
         <button
           type="button"
           className={`hud-mode ${state.take ? "taking" : ""}`}
-          onClick={toggleTake}
+          onClick={() => {
+            setInspect(learnInspectAfterHudModeToggle());
+            toggleTake();
+          }}
         >
           {state.take ? "REMOVE" : "PLACE"}
         </button>
@@ -266,14 +335,24 @@ export function PracticeTable() {
               puck={state.puck}
               lastTotal={rolling ? null : state.last?.total ?? null}
               take={state.take}
-              onTap={tapSpot}
+              onTap={onFeltTap}
               onSwipeOff={clearSpot}
               onMove={moveBet}
               offSpots={offSpots}
+              onPuckTap={learnOn ? () => setInspect({ kind: "puck" }) : undefined}
             />
           </div>
         </div>
       </div>
+
+      {learnOn && inspect ? (
+        <LearnerInfoBox
+          inspect={inspect}
+          state={state}
+          onClose={() => setInspect(null)}
+          onPlace={placeFromLearn}
+        />
+      ) : null}
 
       <div className="practice-rail-bottom">
         <div className="chip-tray" role="group" aria-label="Chip rack">
@@ -282,34 +361,39 @@ export function PracticeTable() {
               key={c}
               denom={c}
               selected={!state.take && state.chip === c}
-              onClick={() => setChip(c)}
+              onClick={() => {
+                setChip(c);
+                if (learnTapInspects(learnOn)) {
+                  setInspect((cur) => learnInspectAfterChipTap(cur, c));
+                }
+              }}
               size={36}
             />
           ))}
         </div>
         <div className="rail-actions">
-          <button type="button" onClick={placeAcross}>
+          <button type="button" onClick={() => onControl("across", placeAcross)}>
             Across
           </button>
-          <button type="button" onClick={placeInside}>
+          <button type="button" onClick={() => onControl("inside", placeInside)}>
             Inside
           </button>
-          <button type="button" onClick={placeOutside}>
+          <button type="button" onClick={() => onControl("outside", placeOutside)}>
             Outside
           </button>
-          <button type="button" className={state.offStep ? "on" : ""} onClick={cycleOff}>
+          <button type="button" className={state.offStep ? "on" : ""} onClick={() => onControl("onoff", cycleOff)}>
             on/off
           </button>
-          <button type="button" onClick={repeatBets}>
+          <button type="button" onClick={() => onControl("repeat", repeatBets)}>
             Repeat
           </button>
           <button type="button" onClick={undoBet}>
             Undo
           </button>
-          <button type="button" className={state.take ? "on" : ""} onClick={cycleDown}>
+          <button type="button" className={state.take ? "on" : ""} onClick={() => onControl("down", cycleDown)}>
             Down
           </button>
-          <button type="button" onClick={() => setSheet(true)}>
+          <button type="button" onClick={() => onControl("stats", () => setSheet(true))}>
             Stats
           </button>
           <button type="button" className="end-btn" onClick={endGame}>
@@ -415,6 +499,61 @@ export function PracticeTable() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function LearnerInfoBox({
+  inspect,
+  state,
+  onClose,
+  onPlace,
+}: {
+  inspect: LearnInspect;
+  state: PracticeState;
+  onClose: () => void;
+  onPlace: () => void;
+}) {
+  const card = learnCardForInspect(inspect, state);
+  const preview = inspect.kind === "spot" ? previewLearnPlace(state, inspect.spot) : null;
+  return (
+    <aside className="learn-info" role="dialog" aria-label="Learner info">
+      <div className="learn-info-bar">
+        <div>
+          <p className="learn-info-kicker">{card.kicker}</p>
+          <h2>{card.title}</h2>
+        </div>
+        <button type="button" className="learn-info-x" onClick={onClose} aria-label="Close learner info">
+          ×
+        </button>
+      </div>
+      <div className="learn-info-body">
+        <dl className="learn-info-facts">
+          {card.facts.map((f) => (
+            <div key={f.label}>
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="learn-info-line">
+          <b>Wins</b> {card.wins} <b>Loses</b> {card.loses} <b>Push</b> {card.pushes}
+        </p>
+        {!preview ? <p className="learn-info-note">{card.note}</p> : null}
+      </div>
+      {preview ? (
+        <div className="learn-info-act">
+          <button
+            type="button"
+            className="learn-info-place"
+            onClick={onPlace}
+            disabled={!preview.legal}
+          >
+            {preview.button}
+          </button>
+          {preview.reason ? <span className="learn-info-why">{preview.reason}</span> : null}
+        </div>
+      ) : null}
+    </aside>
   );
 }
 
