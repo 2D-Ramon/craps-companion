@@ -3,6 +3,7 @@
 import { createContext, useContext, useRef, type ReactNode, type PointerEvent } from "react";
 import { ChipStack } from "@/components/ChipDisc";
 import { buyVig, layVig } from "@/lib/payouts";
+import { hopsTotal } from "@/lib/practice";
 import type { Box, Die, PracticeBets, PracticeSpot, Puck } from "@/lib/types";
 
 const POINTS: Box[] = [4, 5, 6, 8, 9, 10];
@@ -165,6 +166,7 @@ export function PracticeFelt({
   onMove,
   offSpots,
   onPuckTap,
+  onHopsTap,
 }: {
   bets: PracticeBets;
   puck: Puck;
@@ -175,7 +177,9 @@ export function PracticeFelt({
   onMove?: (from: PracticeSpot, to: PracticeSpot) => void;
   offSpots?: ReadonlySet<string>;
   onPuckTap?: () => void;
+  onHopsTap?: () => void;
 }) {
+  const hopAmt = hopsTotal(bets);
   return (
     <OffSpots.Provider value={offSpots ?? EMPTY_OFF}>
     <div className="cs-table">
@@ -274,18 +278,27 @@ export function PracticeFelt({
       ))}
 
       <div className="cs-dc-wrap">
-        <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
-          {!puck.on && !onPuckTap ? <Puck off /> : null}
-          <span className="cs-dc-lab">
-            Don&apos;t
-            <br />
-            Come
-            <br />
-            BAR
-          </span>
-          <Pair a={6} b={6} />
-        </Spot>
-        {!puck.on && onPuckTap ? <Puck off onTap={onPuckTap} /> : null}
+        <div className="cs-dc-cell">
+          <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
+            {!puck.on && !onPuckTap ? <Puck off /> : null}
+            <span className="cs-dc-lab">
+              Don&apos;t Come
+              <br />
+              BAR
+            </span>
+          </Spot>
+          {!puck.on && onPuckTap ? <Puck off onTap={onPuckTap} /> : null}
+        </div>
+        <button
+          type="button"
+          className={`cs-spot cs-hops ${hopAmt ? "has-bet" : ""}`}
+          data-spot="hops"
+          aria-label={`Hops${hopAmt ? ` $${Math.round(hopAmt)}` : ""}`}
+          onClick={() => onHopsTap?.()}
+        >
+          <span className="cs-hops-lab">HOPS</span>
+          {hopAmt > 0 ? <ChipStack amount={hopAmt} compact /> : null}
+        </button>
       </div>
       </div>
 

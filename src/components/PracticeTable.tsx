@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChipDisc } from "@/components/ChipDisc";
 import { DiceFace } from "@/components/DiceFace";
 import { GlancePercents } from "@/components/GlancePercents";
+import { HopBetsModal } from "@/components/HopBetsModal";
 import { PracticeFelt } from "@/components/PracticeFelt";
+import { PracticeLeaveDialog } from "@/components/PracticeLeaveDialog";
 import { RollStrip } from "@/components/RollStrip";
 import {
   CHIP_VALUES,
@@ -20,6 +22,8 @@ import {
 import {
   learnCardForInspect,
   learnFeltTapInspects,
+  hopsOnOffTapNote,
+  learnHopsTapOpensModal,
   learnInspectAfterChipTap,
   learnInspectAfterHudModeToggle,
   learnTapInspects,
@@ -29,7 +33,16 @@ import {
 } from "@/lib/practiceLearn";
 import { trueDie } from "@/lib/dice";
 import { money } from "@/lib/format";
-import type { Die, PracticeSpot, PracticeState } from "@/lib/types";
+import type { Die, HopKey, PracticeSpot, PracticeState } from "@/lib/types";
+
+async function exitPracticeFullscreen() {
+  if (!document.fullscreenElement) return;
+  try {
+    await document.exitFullscreen();
+  } catch {
+    /* already left */
+  }
+}
 
 export function PracticeTable() {
   const {
@@ -50,12 +63,20 @@ export function PracticeTable() {
     pause,
     resume,
     endGame,
+    saveAndExit,
+    tapHop,
+    clearHop,
+    clearHops,
+    noteHopsOnOff,
     setBankSettings,
   } = usePractice();
+  const router = useRouter();
   const [rolling, setRolling] = useState(false);
   const [preview, setPreview] = useState<{ a: Die; b: Die } | null>(null);
   const [sheet, setSheet] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [hopsOpen, setHopsOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [buyDraft, setBuyDraft] = useState(String(state.buyIn));
   const [minDraft, setMinDraft] = useState(String(state.tableMin));
   const [isFull, setIsFull] = useState(false);
@@ -150,6 +171,37 @@ export function PracticeTable() {
     tapSpot(spot);
   }
 
+  function onHopsTap() {
+    const note = hopsOnOffTapNote(state.offMode);
+    if (note) {
+      setInspect(null);
+      noteHopsOnOff();
+      return;
+    }
+    if (!learnHopsTapOpensModal(learnOn, state.take, state.offMode)) {
+      setInspect({ kind: "hops" });
+      return;
+    }
+    setInspect(null);
+    setHopsOpen(true);
+  }
+
+  function onHopCell(hop: HopKey) {
+    tapHop(hop);
+  }
+
+  async function leaveSaveExit() {
+    saveAndExit();
+    setLeaveOpen(false);
+    await exitPracticeFullscreen();
+    router.push("/");
+  }
+
+  function leaveEndGame() {
+    endGame();
+    setLeaveOpen(false);
+  }
+
   function placeFromLearn() {
     if (!inspect || inspect.kind !== "spot") return;
     const preview = previewLearnPlace(state, inspect.spot);
@@ -186,14 +238,6 @@ export function PracticeTable() {
   return (
     <div className="practice-stage">
       <div className="practice-hud">
-        <Link href="/table" className="hud-leave">
-          Table
-        </Link>
-        {!isFull && !fsNudge ? (
-          <button type="button" className="hud-leave hud-full" onClick={enterFullscreen}>
-            Full screen
-          </button>
-        ) : null}
         <button
           type="button"
           className={`hud-learn ${learnOn ? "on" : ""}`}
@@ -340,6 +384,7 @@ export function PracticeTable() {
               onMove={moveBet}
               offSpots={offSpots}
               onPuckTap={learnOn ? () => setInspect({ kind: "puck" }) : undefined}
+              onHopsTap={onHopsTap}
             />
           </div>
         </div>
@@ -351,6 +396,10 @@ export function PracticeTable() {
           state={state}
           onClose={() => setInspect(null)}
           onPlace={placeFromLearn}
+          onOpenHops={() => {
+            setInspect(null);
+            setHopsOpen(true);
+          }}
         />
       ) : null}
 
@@ -396,8 +445,8 @@ export function PracticeTable() {
           <button type="button" onClick={() => onControl("stats", () => setSheet(true))}>
             Stats
           </button>
-          <button type="button" className="end-btn" onClick={endGame}>
-            End game
+          <button type="button" className="end-btn" onClick={() => setLeaveOpen(true)}>
+            Leave
           </button>
         </div>
       </div>
@@ -422,8 +471,8 @@ export function PracticeTable() {
             <button type="button" className="hud-roll" onClick={resume}>
               Resume
             </button>
-            <button type="button" className="end-btn" onClick={endGame}>
-              End game
+            <button type="button" className="end-btn" onClick={() => setLeaveOpen(true)}>
+              Leave
             </button>
           </div>
         </div>
@@ -484,6 +533,28 @@ export function PracticeTable() {
         </div>
       ) : null}
 
+      {hopsOpen ? (
+        <HopBetsModal
+          bets={state.bets}
+          take={state.take}
+          chip={state.chip}
+          onTap={onHopCell}
+          onClear={clearHop}
+          onClearAll={clearHops}
+          onClose={() => setHopsOpen(false)}
+        />
+      ) : null}
+
+      {leaveOpen ? (
+        <PracticeLeaveDialog
+          onSaveExit={() => {
+            void leaveSaveExit();
+          }}
+          onEnd={leaveEndGame}
+          onCancel={() => setLeaveOpen(false)}
+        />
+      ) : null}
+
       {sheet ? (
         <div className="practice-sheet" role="dialog" aria-label="Practice stats">
           <div className="practice-sheet-bar">
@@ -507,11 +578,13 @@ function LearnerInfoBox({
   state,
   onClose,
   onPlace,
+  onOpenHops,
 }: {
   inspect: LearnInspect;
   state: PracticeState;
   onClose: () => void;
   onPlace: () => void;
+  onOpenHops: () => void;
 }) {
   const card = learnCardForInspect(inspect, state);
   const preview = inspect.kind === "spot" ? previewLearnPlace(state, inspect.spot) : null;
@@ -551,6 +624,12 @@ function LearnerInfoBox({
             {preview.button}
           </button>
           {preview.reason ? <span className="learn-info-why">{preview.reason}</span> : null}
+        </div>
+      ) : inspect.kind === "hops" ? (
+        <div className="learn-info-act">
+          <button type="button" className="learn-info-place" onClick={onOpenHops}>
+            Open Hop Bets
+          </button>
         </div>
       ) : null}
     </aside>

@@ -48,6 +48,26 @@ export type StrategyId = BuiltinStrategyId | string;
 
 export type HardWay = 4 | 6 | 8 | 10;
 
+/** Exact dice pair for a hop bet. Order is normalized low-high (`3-4`, not `4-3`). */
+export type HopKey =
+  | "1-3"
+  | "1-4"
+  | "2-3"
+  | "1-5"
+  | "2-4"
+  | "1-6"
+  | "2-5"
+  | "3-4"
+  | "2-6"
+  | "3-5"
+  | "3-6"
+  | "4-5"
+  | "4-6"
+  | "2-2"
+  | "3-3"
+  | "4-4"
+  | "5-5";
+
 export type BetKind = "pass" | "dont" | "field" | "place" | "buy" | "lay" | "come" | "hard";
 export type BetPhase = "comeout" | "point" | "always";
 
@@ -251,6 +271,11 @@ export type PracticeBets = {
   hornHigh12: number;
   big6: number;
   big8: number;
+  /**
+   * Hop bets on exact dice pairs. Optional so a session saved before hops
+   * still loads. Missing means nothing up.
+   */
+  hops?: Partial<Record<HopKey, number>>;
 };
 
 export type PracticeSpot =

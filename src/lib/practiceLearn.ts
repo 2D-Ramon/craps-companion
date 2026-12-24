@@ -65,13 +65,14 @@ export const FELT_LEARN_SPOTS: PracticeSpot[] = [
   "hornHigh12",
 ];
 
-export type LearnInspectKind = "spot" | "chip" | "puck" | "control";
+export type LearnInspectKind = "spot" | "chip" | "puck" | "control" | "hops";
 
 export type LearnInspect =
   | { kind: "spot"; spot: PracticeSpot }
   | { kind: "chip"; chip: number }
   | { kind: "puck" }
-  | { kind: "control"; id: LearnControlId };
+  | { kind: "control"; id: LearnControlId }
+  | { kind: "hops" };
 
 export type LearnControlId =
   | "place"
@@ -301,6 +302,44 @@ export function learnFeltTapInspects(
   return learnOn && !take && !offMode;
 }
 
+export const HOPS_ONOFF_NOTE = "Hop bets are one-roll and stay working.";
+
+/**
+ * HOPS opens the hop window in REMOVE/Down so chips can come off cleanly.
+ * In PLACE with Learn on, the tap inspects first.
+ * on/off never opens the window: hops are one-roll and stay working.
+ */
+export function learnHopsTapOpensModal(
+  learnOn: boolean,
+  take: boolean,
+  offMode: boolean,
+): boolean {
+  if (offMode) return false;
+  if (!learnOn) return true;
+  return take;
+}
+
+export function hopsOnOffTapNote(offMode: boolean): string | null {
+  return offMode ? HOPS_ONOFF_NOTE : null;
+}
+
+export function learnHopsCard(): LearnCard {
+  return {
+    title: "Hop Bets",
+    kicker: "One-roll hops",
+    facts: [
+      { label: "Easy hops", value: "15:1 · 11.11% house edge" },
+      { label: "Hard hops", value: "30:1 · 13.89% house edge" },
+      { label: "Min / increment", value: "$1 · next selected chip" },
+      { label: "Works", value: "One-roll bet on the next throw" },
+    ],
+    wins: "The next roll matches that exact dice pair, either order (3-4 wins on 3-4 or 4-3).",
+    loses: "Any other pair. The hop comes down after the roll.",
+    pushes: "None. One-roll bet.",
+    note: "Easy hops are two-way pairs such as 1-3 or 3-4. Hard hops are 2-2, 3-3, 4-4, and 5-5. Open the Hop Bets window to place or take down each pair.",
+  };
+}
+
 /** PLACE/REMOVE HUD toggle closes the info box so the felt stays clear. */
 export function learnInspectAfterHudModeToggle(): null {
   return null;
@@ -311,7 +350,7 @@ export function learnInspectAfterChipTap(
   current: LearnInspect | null,
   chip: number,
 ): LearnInspect {
-  if (current?.kind === "spot") return current;
+  if (current?.kind === "spot" || current?.kind === "hops") return current;
   return { kind: "chip", chip };
 }
 
@@ -1062,6 +1101,9 @@ export function learnCardForInspect(
       pushes: "Don't Pass come-out 12 is a push.",
       note: sentence,
     };
+  }
+  if (inspect.kind === "hops") {
+    return learnHopsCard();
   }
   if (inspect.kind === "control") {
     const sentence = LEARN_CONTROLS[inspect.id];
