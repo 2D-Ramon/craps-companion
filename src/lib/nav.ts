@@ -1,9 +1,9 @@
 export type AppTabId = "home" | "table" | "stats" | "learn" | "practice";
 
 export const APP_TABS: { id: AppTabId; href: string; label: string }[] = [
-  { id: "home", href: "/", label: "Home" },
   { id: "table", href: "/table", label: "Table" },
   { id: "stats", href: "/stats", label: "Stats" },
+  { id: "home", href: "/", label: "Home" },
   { id: "learn", href: "/learn", label: "Learn" },
   { id: "practice", href: "/practice", label: "Practice" },
 ];

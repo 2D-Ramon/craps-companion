@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { APP_TABS, statsTabFromQuery, statsTabHref, tabIsActive } from "./nav";
 
-test("bottom tabs stay Home, Table, Stats, Learn, Practice", () => {
+test("bottom tabs stay Table, Stats, Home, Learn, Practice", () => {
   assert.deepEqual(
     APP_TABS.map((t) => t.label),
-    ["Home", "Table", "Stats", "Learn", "Practice"],
+    ["Table", "Stats", "Home", "Learn", "Practice"],
   );
 });
 
