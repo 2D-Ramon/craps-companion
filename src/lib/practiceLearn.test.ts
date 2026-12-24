@@ -24,6 +24,8 @@ import {
   chipLearnInfo,
   isFeltLearnSpot,
   learnCardForInspect,
+  learnFeltTapInspects,
+  learnInspectAfterChipTap,
   learnSpotCard,
   learnTapInspects,
   learnTapPlacesBet,
@@ -228,6 +230,47 @@ test("inspect-vs-bet: Learn off places, Learn on inspects", () => {
   assert.equal(learnTapInspects(false), false);
   assert.equal(learnTapPlacesBet(true), false);
   assert.equal(learnTapInspects(true), true);
+});
+
+test("Learn felt taps inspect in PLACE mode and act in REMOVE or on/off", () => {
+  assert.equal(learnFeltTapInspects(false, false, false), false);
+  assert.equal(learnFeltTapInspects(false, true, false), false);
+  assert.equal(learnFeltTapInspects(false, false, true), false);
+  assert.equal(learnFeltTapInspects(true, false, false), true);
+  assert.equal(learnFeltTapInspects(true, true, false), false);
+  assert.equal(learnFeltTapInspects(true, false, true), false);
+  assert.equal(learnFeltTapInspects(true, true, true), false);
+});
+
+test("chip tap keeps an open bet card and otherwise opens the chip card", () => {
+  const bet = { kind: "spot" as const, spot: "place6" as const };
+  assert.deepEqual(learnInspectAfterChipTap(bet, 25), bet);
+  assert.deepEqual(learnInspectAfterChipTap(null, 25), { kind: "chip", chip: 25 });
+  assert.deepEqual(learnInspectAfterChipTap({ kind: "chip", chip: 5 }, 25), {
+    kind: "chip",
+    chip: 25,
+  });
+  assert.deepEqual(learnInspectAfterChipTap({ kind: "puck" }, 10), { kind: "chip", chip: 10 });
+  const kept = learnSpotCard("place6", { ...fresh(), chip: 25 });
+  assert.equal(previewLearnPlace({ ...fresh(), chip: 25 }, "place6").button, "Place $30");
+  assert.match(kept.facts.find((f) => f.label === "Min / increment")?.value ?? "", /\$30/);
+});
+
+test("$1 chip on an empty $5-min line shows next $5 to match Place $5", () => {
+  const state = { ...fresh(), chip: 1, tableMin: 5 };
+  const pass = learnSpotCard("pass", state);
+  assert.equal(pass.facts.find((f) => f.label === "Min / increment")?.value, "$5 · next $5");
+  assert.equal(previewLearnPlace(state, "pass").button, "Place $5");
+  const field = learnSpotCard("field", state);
+  assert.equal(field.facts.find((f) => f.label === "Min / increment")?.value, "$5 · next $5");
+  const withPass = {
+    ...state,
+    bets: { ...emptyPracticeBets(), pass: 5 },
+  };
+  assert.match(
+    learnSpotCard("pass", withPass).facts.find((f) => f.label === "Min / increment")?.value ?? "",
+    /next \$1/,
+  );
 });
 
 test("place preview uses chip increments and blocks illegal odds", () => {

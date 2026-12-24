@@ -19,6 +19,8 @@ import {
 } from "@/lib/practice";
 import {
   learnCardForInspect,
+  learnFeltTapInspects,
+  learnInspectAfterChipTap,
   learnTapInspects,
   previewLearnPlace,
   type LearnControlId,
@@ -140,7 +142,7 @@ export function PracticeTable() {
   }
 
   function onFeltTap(spot: PracticeSpot) {
-    if (learnTapInspects(learnOn)) {
+    if (learnFeltTapInspects(learnOn, state.take, state.offMode)) {
       setInspect({ kind: "spot", spot });
       return;
     }
@@ -156,7 +158,8 @@ export function PracticeTable() {
   }
 
   function onControl(id: LearnControlId, action: () => void) {
-    inspectIfLearn({ kind: "control", id });
+    if (id === "down" || id === "onoff") setInspect(null);
+    else inspectIfLearn({ kind: "control", id });
     action();
   }
 
@@ -356,7 +359,9 @@ export function PracticeTable() {
               selected={!state.take && state.chip === c}
               onClick={() => {
                 setChip(c);
-                inspectIfLearn({ kind: "chip", chip: c });
+                if (learnTapInspects(learnOn)) {
+                  setInspect((cur) => learnInspectAfterChipTap(cur, c));
+                }
               }}
               size={36}
             />

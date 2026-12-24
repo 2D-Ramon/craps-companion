@@ -292,6 +292,24 @@ export function learnTapInspects(learnOn: boolean): boolean {
   return learnOn;
 }
 
+/** Learn inspects felt taps only in normal PLACE mode. REMOVE and on/off act immediately. */
+export function learnFeltTapInspects(
+  learnOn: boolean,
+  take: boolean,
+  offMode: boolean,
+): boolean {
+  return learnOn && !take && !offMode;
+}
+
+/** Keep an open bet card when a chip is tapped so Place $X can live-update. */
+export function learnInspectAfterChipTap(
+  current: LearnInspect | null,
+  chip: number,
+): LearnInspect {
+  if (current?.kind === "spot") return current;
+  return { kind: "chip", chip };
+}
+
 function minBetLabel(spot: PracticeSpot, tableMin: number): string {
   const min = Math.max(1, Math.round(tableMin));
   if (spot.startsWith("place")) {
@@ -310,14 +328,44 @@ function minBetLabel(spot: PracticeSpot, tableMin: number): string {
   return money(1);
 }
 
-function incrementLabel(spot: PracticeSpot, chip: number): string {
+function nextPlaceAmount(
+  spot: PracticeSpot,
+  chip: number,
+  tableMin: number,
+  have: number,
+): number {
+  const min = Math.max(1, Math.round(tableMin));
+  let amt = Math.max(1, Math.round(chip));
   if (spot.startsWith("place")) {
     const box = boxFrom(spot, "place");
-    const inc = placeIncrement(box, chip);
-    if (box === 6 || box === 8) return `${money(inc)} (Place 6/8 in $6 units)`;
-    return money(inc);
+    amt = placeIncrement(box, chip);
+    if (!have) amt = Math.max(amt, placeIncrement(box, min));
+    return amt;
   }
-  return money(Math.max(1, Math.round(chip)));
+  if (spot.startsWith("buy") && !have) {
+    return Math.max(amt, buyMinBet(boxFrom(spot, "buy"), min));
+  }
+  if (
+    !have &&
+    ((spot.startsWith("lay") && !spot.startsWith("layOdds")) || LINE_SPOTS.includes(spot))
+  ) {
+    return Math.max(amt, min);
+  }
+  return amt;
+}
+
+function incrementLabel(
+  spot: PracticeSpot,
+  chip: number,
+  tableMin: number,
+  have: number,
+): string {
+  const amt = nextPlaceAmount(spot, chip, tableMin, have);
+  if (spot.startsWith("place")) {
+    const box = boxFrom(spot, "place");
+    if (box === 6 || box === 8) return `${money(amt)} (Place 6/8 in $6 units)`;
+  }
+  return money(amt);
 }
 
 export function learnSpotCard(
@@ -326,10 +374,14 @@ export function learnSpotCard(
 ): LearnCard {
   const min = state.tableMin || 5;
   const chip = state.chip || 5;
+  const have = spotAmount(state.bets, spot);
   const puckOn = Boolean(state.puck.on);
   const title = displayName(spot);
   const facts: LearnFact[] = [
-    { label: "Min / increment", value: `${minBetLabel(spot, min)} · next ${incrementLabel(spot, chip)}` },
+    {
+      label: "Min / increment",
+      value: `${minBetLabel(spot, min)} · next ${incrementLabel(spot, chip, min, have)}`,
+    },
   ];
 
   if (spot === "pass") {
