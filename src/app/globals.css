@@ -1030,9 +1030,10 @@ button {
 }
 
 .cs-dc-lab {
-  font-size: clamp(8px, 1.5vh, 12px);
-  font-weight: 700;
-  line-height: 1.1;
+  font-size: clamp(15px, 2.4vh, 18px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
   text-align: center;
 }
 
@@ -1498,8 +1499,20 @@ button.puck {
     transform: translateX(-50%);
   }
   .cs-dc-lab {
-    font-size: 8px;
+    font-size: 12px;
+    font-weight: 800;
     line-height: 1.05;
+    letter-spacing: 0;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 360px) {
+  .cs-dc {
+    padding-bottom: 17px;
+  }
+  .cs-dc-lab {
+    font-size: 10px;
+    line-height: 1;
   }
 }
 
@@ -2333,6 +2346,14 @@ html.dir-C .learn-info-place {
   .cs-dc,
   .cs-hops {
     min-height: 40px;
+  }
+  .cs-dc {
+    padding-right: 30px;
+  }
+  .cs-dc-lab {
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.05;
   }
   .practice-hud .hud-learn {
     height: 40px;
