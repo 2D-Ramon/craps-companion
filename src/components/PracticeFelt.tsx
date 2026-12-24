@@ -86,22 +86,40 @@ function Spot({
   );
 }
 
-function Puck({ on, off = false }: { on?: boolean; off?: boolean }) {
-  if (off) {
+function Puck({
+  on,
+  off = false,
+  onTap,
+}: {
+  on?: boolean;
+  off?: boolean;
+  onTap?: () => void;
+}) {
+  if (!on && !off) return null;
+  const label = off ? "Puck off" : "Puck on";
+  const className = `puck ${off ? "puck-off" : "puck-on"}`;
+  const text = off ? "OFF" : "ON";
+  if (onTap) {
     return (
-      <span className="puck puck-off" aria-label="Puck off">
-        OFF
-      </span>
+      <button
+        type="button"
+        className={className}
+        aria-label={label}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onTap();
+        }}
+      >
+        {text}
+      </button>
     );
   }
-  if (on) {
-    return (
-      <span className="puck puck-on" aria-label="Puck on">
-        ON
-      </span>
-    );
-  }
-  return null;
+  return (
+    <span className={className} aria-label={label}>
+      {text}
+    </span>
+  );
 }
 
 function DiePip({ n, size = 18 }: { n: Die; size?: number }) {
@@ -146,6 +164,7 @@ export function PracticeFelt({
   onSwipeOff,
   onMove,
   offSpots,
+  onPuckTap,
 }: {
   bets: PracticeBets;
   puck: Puck;
@@ -155,6 +174,7 @@ export function PracticeFelt({
   onSwipeOff?: (spot: PracticeSpot) => void;
   onMove?: (from: PracticeSpot, to: PracticeSpot) => void;
   offSpots?: ReadonlySet<string>;
+  onPuckTap?: () => void;
 }) {
   return (
     <OffSpots.Provider value={offSpots ?? EMPTY_OFF}>
@@ -197,7 +217,7 @@ export function PracticeFelt({
               />
             </div>
             <div className="cs-num-mid">
-              {puck.on && puck.point === n ? <Puck on /> : null}
+              {puck.on && puck.point === n ? <Puck on onTap={onPuckTap} /> : null}
               <span className={`cs-num-word ${n === 6 || n === 9 ? "slant" : ""}`}>{numLabel(n)}</span>
             </div>
             <div className="cs-park-col">
@@ -253,17 +273,20 @@ export function PracticeFelt({
         </div>
       ))}
 
-      <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
-        {!puck.on ? <Puck off /> : null}
-        <span className="cs-dc-lab">
-          Don&apos;t
-          <br />
-          Come
-          <br />
-          BAR
-        </span>
-        <Pair a={6} b={6} />
-      </Spot>
+      <div className="cs-dc-wrap">
+        <Spot spot="dc" amount={bets.dc} className="cs-dc" onTap={onTap} onSwipeOff={onSwipeOff} onMove={onMove}>
+          {!puck.on && !onPuckTap ? <Puck off /> : null}
+          <span className="cs-dc-lab">
+            Don&apos;t
+            <br />
+            Come
+            <br />
+            BAR
+          </span>
+          <Pair a={6} b={6} />
+        </Spot>
+        {!puck.on && onPuckTap ? <Puck off onTap={onPuckTap} /> : null}
+      </div>
       </div>
 
       <div className="cs-bottom">
