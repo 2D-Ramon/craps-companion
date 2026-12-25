@@ -2558,12 +2558,18 @@ html.dir-C .learn-info-place {
   background: #1a1608;
   border-color: var(--gold);
   padding-top: 12px;
-  padding-right: 28px;
+  padding-left: 4px;
+  padding-right: 42px;
 }
 
 .hop-pips {
   display: flex;
   gap: 5px;
+}
+
+.hop-cell.has-bet .hop-pips {
+  align-self: flex-start;
+  gap: 3px;
 }
 
 .hop-pips .cs-die {
