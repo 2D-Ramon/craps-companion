@@ -2432,25 +2432,28 @@ html.dir-C .learn-info-place {
 }
 
 .hop-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
   display: flex;
   flex-direction: column;
   background: #07100c;
-  padding: 8px 10px 10px;
+  padding: 10px 12px 12px;
   min-width: 0;
   overflow: hidden;
 }
 
 .hop-modal-bar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .hop-modal-kicker {
   margin: 0;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--gold);
@@ -2458,41 +2461,62 @@ html.dir-C .learn-info-place {
 
 .hop-modal h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 22px;
   line-height: 1.15;
 }
 
 .hop-modal-x,
 .hop-cell-x {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--ink);
-  font-size: 20px;
   line-height: 1;
+  font-weight: 800;
+}
+
+.hop-modal-x {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border: 2px solid rgba(244, 241, 232, 0.45);
+  font-size: 26px;
+}
+
+.hop-modal-x:hover,
+.hop-modal-x:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .hop-modal-note {
-  margin: 6px 0;
-  font-size: 12px;
+  margin: 8px 0;
+  font-size: 13px;
   color: #d8d2c4;
   flex-shrink: 0;
 }
 
 .hop-modal-body {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+.hop-modal-body section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .hop-modal h3 {
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--gold-soft);
@@ -2500,12 +2524,12 @@ html.dir-C .learn-info-place {
 
 .hop-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .hop-grid-hard {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .hop-cell {
@@ -2516,15 +2540,16 @@ html.dir-C .learn-info-place {
 .hop-cell-main {
   position: relative;
   width: 100%;
-  min-height: 64px;
+  min-height: 108px;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 6px 4px 8px;
+  gap: 4px;
+  padding: 10px 8px 12px;
   border: 1px solid #3a3a3a;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #111;
   color: var(--ink);
 }
@@ -2532,20 +2557,29 @@ html.dir-C .learn-info-place {
 .hop-cell.has-bet .hop-cell-main {
   background: #1a1608;
   border-color: var(--gold);
+  padding-top: 12px;
+  padding-right: 28px;
 }
 
 .hop-pips {
   display: flex;
-  gap: 3px;
+  gap: 5px;
+}
+
+.hop-pips .cs-die {
+  width: 28px;
+  height: 28px;
 }
 
 .hop-pair {
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .hop-pay {
-  font-size: 10px;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--gold-soft);
 }
 
@@ -2553,21 +2587,34 @@ html.dir-C .learn-info-place {
   position: static;
   transform: none;
   margin-top: 2px;
+  min-width: 42px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 14px;
 }
 
 .hop-cell-x {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 22px;
-  height: 22px;
-  font-size: 16px;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid rgba(244, 241, 232, 0.4);
+  font-size: 20px;
+}
+
+.hop-cell-x:hover,
+.hop-cell-x:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .hop-modal-act {
   display: flex;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
   flex-shrink: 0;
 }
 
@@ -2581,6 +2628,11 @@ html.dir-C .learn-info-place {
   border-radius: 8px;
   font-weight: 800;
   letter-spacing: 0.04em;
+}
+
+.hop-clear,
+.hop-done {
+  min-height: 44px;
 }
 
 .hop-clear,
@@ -2649,6 +2701,28 @@ html.dir-A .leave-save {
   color: #03140e;
 }
 
+html.dir-A .hop-modal-x {
+  border-color: rgba(245, 184, 0, 0.85);
+  background: rgba(245, 184, 0, 0.14);
+  color: #f5b800;
+}
+
+html.dir-A .hop-modal-x:hover,
+html.dir-A .hop-modal-x:focus-visible {
+  background: rgba(245, 184, 0, 0.3);
+  outline: 2px solid #f5b800;
+  outline-offset: 2px;
+}
+
+html.dir-A .hop-cell-x {
+  border-color: rgba(245, 184, 0, 0.7);
+  color: #f5b800;
+}
+
+html.dir-A .hop-cell.has-bet .hop-cell-main {
+  border-color: #f5b800;
+}
+
 html.dir-C .hop-modal,
 html.dir-C .leave-dialog {
   background: #050a1a;
@@ -2661,60 +2735,159 @@ html.dir-C .leave-save {
   color: #050a1a;
 }
 
+html.dir-C .hop-modal-x {
+  border-color: #3ddcff;
+  background: rgba(61, 220, 255, 0.12);
+  color: #3ddcff;
+}
+
+html.dir-C .hop-modal-x:hover,
+html.dir-C .hop-modal-x:focus-visible {
+  background: rgba(61, 220, 255, 0.28);
+  outline: 2px solid #3ddcff;
+  outline-offset: 2px;
+}
+
+html.dir-C .hop-cell-x {
+  border-color: rgba(61, 220, 255, 0.75);
+  color: #9aeaff;
+}
+
+html.dir-C .hop-cell-main {
+  background: #0b1636;
+  border-color: #41548c;
+}
+
+html.dir-C .hop-cell.has-bet .hop-cell-main {
+  background: #10204a;
+  border-color: #3ddcff;
+}
+
 @media (orientation: landscape) and (max-height: 420px) {
   .hop-modal {
-    padding: 4px 8px 6px;
+    padding: 6px 10px 8px;
   }
   .hop-modal-bar {
     align-items: center;
   }
-  .hop-modal h2 { font-size: 15px; }
-  .hop-modal-note { font-size: 11px; margin: 2px 0 4px; }
+  .hop-modal-kicker { font-size: 10px; }
+  .hop-modal h2 { font-size: 18px; }
+  .hop-modal-x {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 24px;
+  }
+  .hop-modal-note { font-size: 12px; margin: 3px 0 4px; }
   .hop-modal-body {
-    overflow: hidden;
-    gap: 4px;
+    overflow: auto;
+    gap: 6px;
   }
   .hop-modal h3 {
     margin: 0 0 3px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .hop-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
+    gap: 5px;
+  }
+  .hop-grid-hard {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .hop-cell-main {
-    min-height: 42px;
-    height: 42px;
-    padding: 2px 2px 3px;
-    gap: 0;
+    min-height: 68px;
+    height: auto;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-content: center;
+    justify-items: center;
+    column-gap: 6px;
+    row-gap: 2px;
+    padding: 4px 26px 4px 4px;
+  }
+  .hop-cell.has-bet .hop-cell-main {
+    padding-top: 4px;
+    padding-right: 28px;
+    padding-bottom: 4px;
+  }
+  .hop-pips {
+    grid-column: 1 / -1;
+    justify-content: center;
+    gap: 3px;
   }
   .hop-pips .cs-die {
-    width: 12px;
-    height: 12px;
+    width: 22px;
+    height: 22px;
   }
-  .hop-pair { font-size: 10px; }
-  .hop-pay { font-size: 9px; }
+  .hop-pair { font-size: 14px; line-height: 1; }
+  .hop-pay { font-size: 12px; line-height: 1; }
+  .hop-cell .table-chip,
   .hop-cell-main .table-chip {
-    position: absolute;
-    left: 50%;
-    bottom: 1px;
-    transform: translateX(-50%);
+    position: static;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    grid-column: 1 / -1;
+    width: max-content;
+    min-width: 34px;
+    height: 18px;
+    font-size: 12px;
+    padding: 0 7px;
+    margin: 0;
+  }
+  .hop-cell-x {
+    top: 4px;
+    right: 4px;
+    width: 28px;
+    height: 28px;
     min-width: 28px;
-    height: 16px;
-    font-size: 10px;
-    padding: 0 4px;
+    min-height: 28px;
+    font-size: 18px;
   }
   .hop-modal-act {
-    margin-top: 4px;
+    margin-top: 6px;
   }
   .hop-clear,
   .hop-done {
-    min-height: 32px;
+    min-height: 36px;
   }
 }
 
-@media (max-width: 390px) {
-  .hop-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (orientation: landscape) and (max-height: 360px) {
+  .hop-modal {
+    padding: 4px 8px 6px;
+  }
+  .hop-modal-x {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 22px;
+  }
+  .hop-modal h2 { font-size: 16px; }
+  .hop-modal-note { font-size: 11px; margin: 2px 0 3px; }
+  .hop-modal-body { gap: 4px; }
+  .hop-cell-main {
+    min-height: 60px;
+    padding: 3px 24px 3px 3px;
+    gap: 1px 5px;
+  }
+  .hop-pips .cs-die {
+    width: 20px;
+    height: 20px;
+  }
+  .hop-pair { font-size: 13px; }
+  .hop-pay { font-size: 11px; }
+  .hop-cell .table-chip,
+  .hop-cell-main .table-chip {
+    min-width: 32px;
+    height: 16px;
+    font-size: 11px;
+  }
+  .hop-clear,
+  .hop-done {
+    min-height: 36px;
   }
 }
