@@ -11,7 +11,7 @@ import {
 } from "@/lib/practice";
 import type { Die, HopKey, PracticeBets } from "@/lib/types";
 
-function DiePip({ n, size = 16 }: { n: Die; size?: number }) {
+function DiePip({ n, size = 28 }: { n: Die; size?: number }) {
   const pips: Record<Die, [number, number][]> = {
     1: [[50, 50]],
     2: [
