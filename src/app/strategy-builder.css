@@ -156,6 +156,12 @@
   padding-right: 0.25rem;
 }
 
+.sb-type {
+  white-space: nowrap;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+
 .sb-bet {
   border-radius: 0.65rem;
   border: 1px solid color-mix(in srgb, var(--gold) 16%, transparent);
@@ -232,6 +238,11 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-remove-bet {
   text-transform: uppercase;
 }
 
+html.dir-A .felt-bg:not(.shell-practice) .sb-type {
+  font-size: 0.78rem !important;
+  letter-spacing: 0.03em !important;
+}
+
 html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn {
   border: 2px solid var(--gold) !important;
   background: color-mix(in srgb, var(--gold) 18%, #03140e) !important;
@@ -253,6 +264,11 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet {
   border-radius: 8px !important;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-type {
+  font-size: 0.7rem !important;
+  letter-spacing: 0.02em !important;
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn {
