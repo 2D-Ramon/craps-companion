@@ -8,6 +8,7 @@ import "./theme-look.css";
 import "./theme-learn.css";
 import "./theme-home.css";
 import "./theme-landscape.css";
+import "./strategy-builder.css";
 import { StoreProvider } from "@/lib/store";
 import { Shell } from "@/components/Shell";
 import { LOOK_BOOT_SCRIPT } from "@/lib/look";

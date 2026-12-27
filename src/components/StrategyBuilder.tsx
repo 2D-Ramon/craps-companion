@@ -3,6 +3,29 @@
 import { useRef, useState, type ReactNode } from "react";
 import { draftFromCustom, parseInstructions } from "@/lib/parseStrategy";
 import {
+  BUY_NUMBERS,
+  HARD_NUMBERS,
+  LAY_NUMBERS,
+  PLACE_NUMBERS,
+  POINT_BOXES,
+  addBetToBlock,
+  addPointBlock,
+  MISSING_POINTS_SAVE_ERROR,
+  blockMissingPoints,
+  flattenPointGroups,
+  groupPointBets,
+  hasPopulatedBlockWithoutPoints,
+  pointRuleHeader,
+  removeGroupedBet,
+  removePointBlock,
+  replaceAnyPoint,
+  toggleBlockPoint,
+  updateGroupedBet,
+  type PointGroups,
+  type PointQuickKind,
+  type PointRuleBlock,
+} from "@/lib/pointGroups";
+import {
   ACTION_OPTIONS,
   LEGACY_ACTION_OPTIONS,
   WHEN_OPTIONS,
@@ -377,7 +400,8 @@ export function StrategyBuilder({
   const [building, setBuilding] = useState(false);
   const [err, setErr] = useState("");
   const [comeout, setComeout] = useState<StartBet[]>(seed?.comeout ?? []);
-  const [point, setPoint] = useState<StartBet[]>(seed?.point ?? []);
+  const [pointGroups, setPointGroups] = useState<PointGroups>(() => groupPointBets(seed?.point ?? []));
+  const point = flattenPointGroups(pointGroups);
   const [rules, setRules] = useState<StrategyRule[]>(seed?.rules ?? []);
   const [unparsed, setUnparsed] = useState<string[]>([]);
   const wantListen = useRef(false);
@@ -525,7 +549,7 @@ export function StrategyBuilder({
       const local = parseInstructions(all);
       setName((n) => n || data.name || local.name || "Custom");
       setComeout(data.comeout?.length ? data.comeout : local.comeout);
-      setPoint(data.point?.length ? data.point : local.point);
+      setPointGroups(groupPointBets(data.point?.length ? data.point : local.point));
       setRules(data.rules?.length ? data.rules : local.rules);
       setUnparsed(data.unparsed?.length ? data.unparsed : local.unparsed ?? []);
       if (!data.comeout?.length && !local.comeout.length && local.pass) {
@@ -536,7 +560,7 @@ export function StrategyBuilder({
       const local = parseInstructions(all);
       setName((n) => n || local.name || "Custom");
       setComeout(local.comeout);
-      setPoint(local.point);
+      setPointGroups(groupPointBets(local.point));
       setRules(local.rules);
       setUnparsed(local.unparsed ?? []);
       setStep("preview");
@@ -546,6 +570,10 @@ export function StrategyBuilder({
   }
 
   function confirm() {
+    if (hasPopulatedBlockWithoutPoints(pointGroups)) {
+      setErr(MISSING_POINTS_SAVE_ERROR);
+      return;
+    }
     const draft: Omit<CustomStrategy, "id" | "createdAt"> = {
       name,
       instructions: clips,
@@ -577,7 +605,8 @@ export function StrategyBuilder({
         comeout={comeout}
         setComeout={setComeout}
         point={point}
-        setPoint={setPoint}
+        pointGroups={pointGroups}
+        setPointGroups={setPointGroups}
         rules={rules}
         setRules={setRules}
         unparsed={unparsed}
@@ -688,7 +717,8 @@ function Preview({
   comeout,
   setComeout,
   point,
-  setPoint,
+  pointGroups,
+  setPointGroups,
   rules,
   setRules,
   unparsed,
@@ -705,7 +735,8 @@ function Preview({
   comeout: StartBet[];
   setComeout: (v: StartBet[]) => void;
   point: StartBet[];
-  setPoint: (v: StartBet[]) => void;
+  pointGroups: PointGroups;
+  setPointGroups: (v: PointGroups) => void;
   rules: StrategyRule[];
   setRules: (v: StrategyRule[]) => void;
   unparsed: string[];
@@ -774,14 +805,7 @@ function Preview({
           Point on ({point.length})
         </summary>
         <div className="mt-2">
-          <BetSection
-            title=""
-            hint="Place, buy, lay, field, come, and hard ways. These go up when the point is on."
-            list={point}
-            setList={setPoint}
-            defaultPhase="point"
-            tableMin={tableMin}
-          />
+          <PointOnSection groups={pointGroups} setGroups={setPointGroups} tableMin={tableMin} />
         </div>
       </details>
 
@@ -853,6 +877,7 @@ function BetSection({
   setList,
   defaultPhase,
   tableMin,
+  hidePointFilter = false,
 }: {
   title: string;
   hint: string;
@@ -860,6 +885,7 @@ function BetSection({
   setList: (v: StartBet[]) => void;
   defaultPhase: BetPhase;
   tableMin: number;
+  hidePointFilter?: boolean;
 }) {
   function add(kind: BetKind, number?: Box) {
     setList([
@@ -1047,7 +1073,7 @@ function BetSection({
                   Working on come out
                 </label>
               )}
-              {defaultPhase === "point" && (
+              {defaultPhase === "point" && !hidePointFilter && (
                 <PointFilterChips
                   label="Point:"
                   value={b.onPoints}
@@ -1059,6 +1085,274 @@ function BetSection({
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+const POINT_QUICK: { id: PointQuickKind; label: string }[] = [
+  { id: "place", label: "Place" },
+  { id: "buy", label: "Buy" },
+  { id: "lay", label: "Lay" },
+  { id: "field", label: "Field" },
+  { id: "come", label: "Come" },
+  { id: "hard", label: "Hard ways" },
+];
+
+function PointOnSection({
+  groups,
+  setGroups,
+  tableMin,
+}: {
+  groups: PointGroups;
+  setGroups: (v: PointGroups) => void;
+  tableMin: number;
+}) {
+  function commit(next: PointGroups) {
+    setGroups(next);
+  }
+
+  return (
+    <div className="sb-point">
+      <p className="text-xs text-muted">
+        Any-point bets go up whenever a point is on. Use If point is... when a bet should wait for
+        specific points.
+      </p>
+      <section className="sb-any">
+        <p className="sb-kicker">Any point</p>
+        <BetSection
+          title=""
+          hint="These go up on every point. Place, buy, lay, field, come, and hard ways."
+          list={groups.anyPoint}
+          setList={(anyPoint) => commit(replaceAnyPoint(groups, anyPoint))}
+          defaultPhase="point"
+          tableMin={tableMin}
+          hidePointFilter
+        />
+      </section>
+      <button
+        type="button"
+        className="sb-if-btn"
+        onClick={() => commit(addPointBlock(groups))}
+      >
+        + If point is...
+      </button>
+      <div className="sb-blocks">
+        {groups.blocks.map((block) => (
+          <PointRuleCard
+            key={block.id}
+            block={block}
+            tableMin={tableMin}
+            onTogglePoint={(n) => commit(toggleBlockPoint(groups, block.id, n))}
+            onAdd={(kind, number) =>
+              commit(
+                addBetToBlock(groups, block.id, kind, tableMin, {
+                  number,
+                  dollars: tableMin,
+                  odds: kind === "come",
+                }),
+              )
+            }
+            onPatch={(betId, patch) => commit(updateGroupedBet(groups, betId, patch))}
+            onRemoveBet={(betId) => commit(removeGroupedBet(groups, betId))}
+            onRemoveBlock={() => commit(removePointBlock(groups, block.id))}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PointRuleCard({
+  block,
+  tableMin,
+  onTogglePoint,
+  onAdd,
+  onPatch,
+  onRemoveBet,
+  onRemoveBlock,
+}: {
+  block: PointRuleBlock;
+  tableMin: number;
+  onTogglePoint: (n: Box) => void;
+  onAdd: (kind: PointQuickKind, number?: Box) => void;
+  onPatch: (betId: string, patch: Partial<StartBet>) => void;
+  onRemoveBet: (betId: string) => void;
+  onRemoveBlock: () => void;
+}) {
+  const [quick, setQuick] = useState<PointQuickKind | null>(null);
+  const header = pointRuleHeader(block.points);
+  const numbers =
+    quick === "place"
+      ? PLACE_NUMBERS
+      : quick === "buy"
+        ? BUY_NUMBERS
+        : quick === "lay"
+          ? LAY_NUMBERS
+          : quick === "hard"
+            ? HARD_NUMBERS
+            : [];
+
+  function pickKind(kind: PointQuickKind) {
+    if (kind === "field" || kind === "come") {
+      onAdd(kind);
+      setQuick(null);
+      return;
+    }
+    setQuick((cur) => (cur === kind ? null : kind));
+  }
+
+  return (
+    <article className="sb-block" aria-label={header}>
+      <div className="sb-block-head">
+        <h3 className="sb-block-title">{header}</h3>
+        <button type="button" className="sb-remove-block" onClick={onRemoveBlock}>
+          Remove block
+        </button>
+      </div>
+      <div>
+        <p className="sb-step">1. Pick the point(s)</p>
+        <div className="sb-chips" role="group" aria-label="Points for this block">
+          {POINT_BOXES.map((n) => {
+            const on = block.points.includes(n);
+            return (
+              <button
+                key={n}
+                type="button"
+                className="sb-chip"
+                aria-pressed={on}
+                onClick={() => onTogglePoint(n)}
+              >
+                {n}
+              </button>
+            );
+          })}
+        </div>
+        {blockMissingPoints(block) && (
+          <p className="sb-warn" role="alert">
+            Pick at least one point above
+          </p>
+        )}
+      </div>
+      <div className="sb-quick">
+        <p className="sb-step">2. Quick-add bets for that point</p>
+        <div className="sb-types" role="group" aria-label="Bet type">
+          {POINT_QUICK.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="sb-type"
+              aria-pressed={quick === item.id}
+              onClick={() => pickKind(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {quick && numbers.length > 0 && (
+          <div
+            className={quick === "hard" ? "sb-chips sb-chips-hard" : "sb-chips"}
+            role="group"
+            aria-label={`${quick} numbers`}
+            style={{ marginTop: "0.4rem" }}
+          >
+            {numbers.map((n) => (
+              <button
+                key={`${quick}-${n}`}
+                type="button"
+                className="sb-chip"
+                onClick={() => onAdd(quick, n)}
+              >
+                {quick === "hard" ? `Hard ${n}` : n}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="space-y-2">
+        {block.bets.length === 0 && <p className="sb-empty">No bets in this block yet.</p>}
+        {block.bets.map((b) => (
+          <PointBetRow
+            key={b.id}
+            bet={b}
+            tableMin={tableMin}
+            onPatch={(patch) => onPatch(b.id, patch)}
+            onRemove={() => onRemoveBet(b.id)}
+          />
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function PointBetRow({
+  bet,
+  tableMin,
+  onPatch,
+  onRemove,
+}: {
+  bet: StartBet;
+  tableMin: number;
+  onPatch: (patch: Partial<StartBet>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="sb-bet">
+      <div className="sb-bet-top">
+        <span className="sb-bet-name">{kindLabel(bet.kind, bet.number)}</span>
+        <button
+          type="button"
+          className="sb-remove-bet"
+          aria-label={`Remove ${kindLabel(bet.kind, bet.number)}`}
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      </div>
+      <div className="sb-bet-edit">
+        <label className="sb-dollars">
+          $
+          <DollarsInput
+            value={bet.dollars ?? tableMin}
+            min={1}
+            onCommit={(n) => onPatch({ dollars: n })}
+          />
+        </label>
+        {(bet.kind === "place" || bet.kind === "buy" || bet.kind === "lay" || bet.kind === "hard") && (
+          <label className="sb-work">
+            <input
+              type="checkbox"
+              checked={bet.workingComeout}
+              onChange={(e) => onPatch({ workingComeout: e.target.checked })}
+            />
+            Working on come out
+          </label>
+        )}
+        {bet.kind === "come" && (
+          <label className="sb-odds-toggle">
+            <input
+              type="checkbox"
+              checked={bet.odds}
+              onChange={(e) =>
+                onPatch({
+                  odds: e.target.checked,
+                  oddsDollars: e.target.checked ? bet.oddsDollars : undefined,
+                  oddsByPoint: e.target.checked ? bet.oddsByPoint : undefined,
+                })
+              }
+            />
+            Odds
+          </label>
+        )}
+        {bet.kind === "come" && bet.odds && (
+          <label className="sb-odds sb-dollars">
+            $
+            <OddsDollarsInput
+              value={bet.oddsDollars}
+              onCommit={(n) => onPatch({ odds: true, oddsDollars: n, oddsByPoint: undefined })}
+            />
+          </label>
+        )}
       </div>
     </div>
   );
