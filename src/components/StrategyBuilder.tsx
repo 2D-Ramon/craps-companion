@@ -1237,7 +1237,12 @@ function PointRuleCard({
           ))}
         </div>
         {quick && numbers.length > 0 && (
-          <div className="sb-chips" role="group" aria-label={`${quick} numbers`} style={{ marginTop: "0.4rem" }}>
+          <div
+            className={quick === "hard" ? "sb-chips sb-chips-hard" : "sb-chips"}
+            role="group"
+            aria-label={`${quick} numbers`}
+            style={{ marginTop: "0.4rem" }}
+          >
             {numbers.map((n) => (
               <button
                 key={`${quick}-${n}`}

@@ -125,9 +125,20 @@
 
 .sb-chips,
 .sb-types {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.35rem;
+}
+
+.sb-chips {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.sb-chips-hard {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sb-types {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .sb-chip[aria-pressed="true"],
@@ -137,12 +148,12 @@
   border-color: var(--gold);
 }
 
-.sb-chip {
-  flex: 1 1 2.6rem;
-}
-
+.sb-chip,
 .sb-type {
-  flex: 1 1 5.4rem;
+  width: 100%;
+  min-width: 0;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
 }
 
 .sb-bet {
