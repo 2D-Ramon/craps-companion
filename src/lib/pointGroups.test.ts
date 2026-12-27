@@ -8,6 +8,8 @@ import {
   canonicalOnPoints,
   flattenPointGroups,
   groupPointBets,
+  hasPopulatedBlockWithoutPoints,
+  blocksMissingPoints,
   onPointsKey,
   pointRuleHeader,
   removeGroupedBet,
@@ -204,6 +206,30 @@ test("adding, editing, and removing bets and blocks stays scoped", () => {
   assert.equal(flat.filter((b) => b.onPoints?.[0] === 4).length, 2);
   assert.equal(flat.some((b) => b.kind === "come" && !b.onPoints), true);
   assert.equal(flat.some((b) => b.onPoints?.[0] === 6), false);
+});
+
+test("populated 0-point blocks are flagged, empty 0-point blocks are allowed", () => {
+  let groups = addPointBlock({ anyPoint: [], blocks: [] }, "blank");
+  assert.equal(hasPopulatedBlockWithoutPoints(groups), false);
+  assert.deepEqual(blocksMissingPoints(groups), []);
+
+  groups = addBetToBlock(groups, "blank", "place", 10, { number: 5, dollars: 10 });
+  assert.equal(hasPopulatedBlockWithoutPoints(groups), true);
+  assert.equal(blocksMissingPoints(groups)[0]?.id, "blank");
+  assert.deepEqual(flattenPointGroups(groups), []);
+
+  groups = setBlockPoints(groups, "blank", [4]);
+  assert.equal(hasPopulatedBlockWithoutPoints(groups), false);
+  assert.equal(flattenPointGroups(groups).length, 1);
+
+  groups = setBlockPoints(groups, "blank", []);
+  assert.equal(hasPopulatedBlockWithoutPoints(groups), true);
+  assert.equal(blocksMissingPoints(groups)[0]?.bets.length, 1);
+
+  groups = addPointBlock(groups, "empty-ok");
+  assert.equal(blocksMissingPoints(groups).length, 1);
+  groups = removePointBlock(groups, "blank");
+  assert.equal(hasPopulatedBlockWithoutPoints(groups), false);
 });
 
 test("quick-add stamps the block filter on field, come, buy, lay, and hard ways", () => {

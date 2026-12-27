@@ -120,6 +120,23 @@ export function emptyPointGroups(): PointGroups {
   return { anyPoint: [], blocks: [] };
 }
 
+/** True when a block already has bets but no point is selected. */
+export function blockMissingPoints(block: PointRuleBlock): boolean {
+  return block.bets.length > 0 && canonicalOnPoints(block.points).length === 0;
+}
+
+/** Populated If-point blocks that still have no selected points. */
+export function blocksMissingPoints(groups: PointGroups): PointRuleBlock[] {
+  return (groups.blocks ?? []).filter(blockMissingPoints);
+}
+
+export function hasPopulatedBlockWithoutPoints(groups: PointGroups): boolean {
+  return blocksMissingPoints(groups).length > 0;
+}
+
+export const MISSING_POINTS_SAVE_ERROR =
+  "Pick at least one point for every If point is... block that has bets.";
+
 export function addPointBlock(groups: PointGroups, id = rid()): PointGroups {
   return {
     anyPoint: groups.anyPoint,

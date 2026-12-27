@@ -10,8 +10,11 @@ import {
   POINT_BOXES,
   addBetToBlock,
   addPointBlock,
+  MISSING_POINTS_SAVE_ERROR,
+  blockMissingPoints,
   flattenPointGroups,
   groupPointBets,
+  hasPopulatedBlockWithoutPoints,
   pointRuleHeader,
   removeGroupedBet,
   removePointBlock,
@@ -397,7 +400,8 @@ export function StrategyBuilder({
   const [building, setBuilding] = useState(false);
   const [err, setErr] = useState("");
   const [comeout, setComeout] = useState<StartBet[]>(seed?.comeout ?? []);
-  const [point, setPoint] = useState<StartBet[]>(seed?.point ?? []);
+  const [pointGroups, setPointGroups] = useState<PointGroups>(() => groupPointBets(seed?.point ?? []));
+  const point = flattenPointGroups(pointGroups);
   const [rules, setRules] = useState<StrategyRule[]>(seed?.rules ?? []);
   const [unparsed, setUnparsed] = useState<string[]>([]);
   const wantListen = useRef(false);
@@ -545,7 +549,7 @@ export function StrategyBuilder({
       const local = parseInstructions(all);
       setName((n) => n || data.name || local.name || "Custom");
       setComeout(data.comeout?.length ? data.comeout : local.comeout);
-      setPoint(data.point?.length ? data.point : local.point);
+      setPointGroups(groupPointBets(data.point?.length ? data.point : local.point));
       setRules(data.rules?.length ? data.rules : local.rules);
       setUnparsed(data.unparsed?.length ? data.unparsed : local.unparsed ?? []);
       if (!data.comeout?.length && !local.comeout.length && local.pass) {
@@ -556,7 +560,7 @@ export function StrategyBuilder({
       const local = parseInstructions(all);
       setName((n) => n || local.name || "Custom");
       setComeout(local.comeout);
-      setPoint(local.point);
+      setPointGroups(groupPointBets(local.point));
       setRules(local.rules);
       setUnparsed(local.unparsed ?? []);
       setStep("preview");
@@ -566,6 +570,10 @@ export function StrategyBuilder({
   }
 
   function confirm() {
+    if (hasPopulatedBlockWithoutPoints(pointGroups)) {
+      setErr(MISSING_POINTS_SAVE_ERROR);
+      return;
+    }
     const draft: Omit<CustomStrategy, "id" | "createdAt"> = {
       name,
       instructions: clips,
@@ -597,7 +605,8 @@ export function StrategyBuilder({
         comeout={comeout}
         setComeout={setComeout}
         point={point}
-        setPoint={setPoint}
+        pointGroups={pointGroups}
+        setPointGroups={setPointGroups}
         rules={rules}
         setRules={setRules}
         unparsed={unparsed}
@@ -708,7 +717,8 @@ function Preview({
   comeout,
   setComeout,
   point,
-  setPoint,
+  pointGroups,
+  setPointGroups,
   rules,
   setRules,
   unparsed,
@@ -725,7 +735,8 @@ function Preview({
   comeout: StartBet[];
   setComeout: (v: StartBet[]) => void;
   point: StartBet[];
-  setPoint: (v: StartBet[]) => void;
+  pointGroups: PointGroups;
+  setPointGroups: (v: PointGroups) => void;
   rules: StrategyRule[];
   setRules: (v: StrategyRule[]) => void;
   unparsed: string[];
@@ -794,7 +805,7 @@ function Preview({
           Point on ({point.length})
         </summary>
         <div className="mt-2">
-          <PointOnSection point={point} setPoint={setPoint} tableMin={tableMin} />
+          <PointOnSection groups={pointGroups} setGroups={setPointGroups} tableMin={tableMin} />
         </div>
       </details>
 
@@ -1089,19 +1100,16 @@ const POINT_QUICK: { id: PointQuickKind; label: string }[] = [
 ];
 
 function PointOnSection({
-  point,
-  setPoint,
+  groups,
+  setGroups,
   tableMin,
 }: {
-  point: StartBet[];
-  setPoint: (v: StartBet[]) => void;
+  groups: PointGroups;
+  setGroups: (v: PointGroups) => void;
   tableMin: number;
 }) {
-  const [groups, setGroups] = useState<PointGroups>(() => groupPointBets(point));
-
   function commit(next: PointGroups) {
     setGroups(next);
-    setPoint(flattenPointGroups(next));
   }
 
   return (
@@ -1220,6 +1228,11 @@ function PointRuleCard({
             );
           })}
         </div>
+        {blockMissingPoints(block) && (
+          <p className="sb-warn" role="alert">
+            Pick at least one point above
+          </p>
+        )}
       </div>
       <div className="sb-quick">
         <p className="sb-step">2. Quick-add bets for that point</p>
