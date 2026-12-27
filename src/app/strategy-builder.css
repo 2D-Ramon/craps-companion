@@ -1,0 +1,264 @@
+/* Point-on strategy builder. Mobile-first, both Pit Boss and Midnight Arena. */
+
+.sb-point,
+.sb-any,
+.sb-block,
+.sb-blocks,
+.sb-quick,
+.sb-bet,
+.sb-chips,
+.sb-types {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sb-point {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sb-any {
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 22%, transparent);
+  background: rgba(0, 0, 0, 0.18);
+  padding: 0.7rem;
+}
+
+.sb-kicker {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.sb-hint {
+  margin: 0.25rem 0 0.55rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.sb-if-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 0.75rem;
+  border: 1px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 1rem;
+  padding: 0.55rem 0.75rem;
+}
+
+.sb-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sb-block {
+  border-radius: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  background: rgba(0, 0, 0, 0.28);
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sb-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sb-block-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--gold);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.sb-remove-block,
+.sb-remove-bet,
+.sb-chip,
+.sb-type {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0 0.55rem;
+}
+
+.sb-remove-block,
+.sb-remove-bet {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  flex: 0 0 auto;
+}
+
+.sb-remove-bet {
+  width: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.sb-step {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.sb-chips,
+.sb-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sb-chip[aria-pressed="true"],
+.sb-type[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--felt-deep);
+  border-color: var(--gold);
+}
+
+.sb-chip {
+  flex: 1 1 2.6rem;
+}
+
+.sb-type {
+  flex: 1 1 5.4rem;
+}
+
+.sb-bet {
+  border-radius: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 16%, transparent);
+  background: rgba(0, 0, 0, 0.22);
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.sb-bet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sb-bet-name {
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-bet-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-dollars {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.sb-dollars input,
+.sb-odds input {
+  width: 4.5rem;
+  max-width: 100%;
+  height: 44px;
+  border-radius: 0.5rem;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid color-mix(in srgb, var(--gold) 20%, transparent);
+  padding: 0 0.5rem;
+  font-size: 1rem;
+  color: inherit;
+}
+
+.sb-work,
+.sb-odds-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+
+.sb-empty {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn,
+html.dir-A .felt-bg:not(.shell-practice) .sb-chip,
+html.dir-A .felt-bg:not(.shell-practice) .sb-type,
+html.dir-A .felt-bg:not(.shell-practice) .sb-remove-block,
+html.dir-A .felt-bg:not(.shell-practice) .sb-remove-bet {
+  border-radius: 3px !important;
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn {
+  border: 2px solid var(--gold) !important;
+  background: color-mix(in srgb, var(--gold) 18%, #03140e) !important;
+  color: var(--gold) !important;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .sb-chip[aria-pressed="true"],
+html.dir-A .felt-bg:not(.shell-practice) .sb-type[aria-pressed="true"] {
+  background: var(--gold) !important;
+  color: #03140e !important;
+  border: 2px solid var(--gold) !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn,
+html.dir-C .felt-bg:not(.shell-practice) .sb-chip,
+html.dir-C .felt-bg:not(.shell-practice) .sb-type,
+html.dir-C .felt-bg:not(.shell-practice) .sb-remove-block,
+html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet {
+  border-radius: 8px !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn {
+  border: 1px dashed var(--gold) !important;
+  background: transparent !important;
+  color: var(--gold) !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-chip[aria-pressed="true"],
+html.dir-C .felt-bg:not(.shell-practice) .sb-type[aria-pressed="true"] {
+  background: var(--gold) !important;
+  color: #050a1a !important;
+  border: 1px solid var(--gold) !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-block,
+html.dir-C .felt-bg:not(.shell-practice) .sb-any {
+  border-color: var(--edge);
+  background: rgba(5, 10, 26, 0.55);
+}
