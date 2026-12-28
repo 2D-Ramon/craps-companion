@@ -521,3 +521,45 @@ test("onPoints, onlyOnPoints, and putUp dollars survive edit in place and a relo
   assert.deepEqual(loaded.customStrategies[0]?.rules[1]?.when.onlyOnPoints, [4, 10]);
   assert.equal(loaded.customStrategies[0]?.rules[1]?.action.dollars, 12);
 });
+
+test("multi-bet putUp specs survive edit in place and a reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Multi put up",
+      instructions: ["When the point is on, put up Place 6 and Field."],
+      comeout: [],
+      point: [],
+      rules: [
+        {
+          id: "r-up",
+          when: { kind: "pointOn" },
+          action: {
+            kind: "putUp",
+            target: "place",
+            number: 6,
+            dollars: 12,
+            bets: [
+              { target: "place", number: 6, dollars: 12 },
+              { target: "field", dollars: 10 },
+            ],
+          },
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    33,
+    "custom-multi-putup",
+  );
+  assert.equal(saved.saved.rules[0]?.action.bets?.length, 2);
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: saved.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.action.bets?.[0]?.dollars, 12);
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.action.bets?.[1]?.target, "field");
+});

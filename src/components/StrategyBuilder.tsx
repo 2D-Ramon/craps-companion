@@ -26,10 +26,29 @@ import {
   type PointRuleBlock,
 } from "@/lib/pointGroups";
 import {
+  EMPTY_NUMBERS_WARNING,
+  EMPTY_PUT_UP_WARNING,
+  PUT_UP_QUICK,
+  actionBoxes,
+  addPutUpBet,
+  isNumberedTarget,
+  numberedTargetMissingNumbers,
+  numbersForTarget,
+  putUpBetLabel,
+  putUpBetsFromAction,
+  putUpMissingBets,
+  putUpTargetOf,
+  removePutUpBet,
+  rulesSaveError,
+  setActionTarget,
+  switchActionKind,
+  toggleActionNumber,
+  updatePutUpBet,
+} from "@/lib/ruleActions";
+import {
   ACTION_OPTIONS,
   LEGACY_ACTION_OPTIONS,
   WHEN_OPTIONS,
-  actionTargetLabel,
   kindLabel,
   phaseLabel,
   rid,
@@ -574,6 +593,11 @@ export function StrategyBuilder({
       setErr(MISSING_POINTS_SAVE_ERROR);
       return;
     }
+    const ruleProblem = rulesSaveError(rules);
+    if (ruleProblem) {
+      setErr(ruleProblem);
+      return;
+    }
     const draft: Omit<CustomStrategy, "id" | "createdAt"> = {
       name,
       instructions: clips,
@@ -843,6 +867,7 @@ function Preview({
             <RuleRow
               key={r.id}
               rule={r}
+              tableMin={tableMin}
               onChange={(n) => setRules(rules.map((x) => (x.id === r.id ? n : x)))}
               onRemove={() => setRules(rules.filter((x) => x.id !== r.id))}
             />
@@ -850,7 +875,11 @@ function Preview({
         </div>
       </details>
 
-      {err && <p className="text-sm text-danger">{err}</p>}
+      {err && (
+        <p className="sb-warn" role="alert">
+          {err}
+        </p>
+      )}
       <button
         type="button"
         onClick={onConfirm}
@@ -1379,47 +1408,184 @@ function Chip({ children, onClick }: { children: ReactNode; onClick: () => void 
   );
 }
 
-function targetKey(action: StrategyAction): string {
-  const nums = action.numbers?.length ? action.numbers : action.number != null ? [action.number] : [];
-  if (
-    (action.target === "place" ||
-      action.target === "buy" ||
-      action.target === "lay" ||
-      action.target === "hard" ||
-      action.target === "come") &&
-    nums.length
-  ) {
-    return `${action.target}-${nums.join("-")}`;
+const DO_TARGETS: { id: StrategyAction["target"]; label: string }[] = [
+  { id: "this", label: "Number that hit" },
+  { id: "all", label: "All bets" },
+  { id: "place", label: "Place" },
+  { id: "buy", label: "Buy" },
+  { id: "lay", label: "Lay" },
+  { id: "field", label: "Field" },
+  { id: "come", label: "Come" },
+  { id: "hard", label: "Hard ways" },
+  { id: "pass", label: "Pass line" },
+  { id: "dont", label: "Don't Pass" },
+];
+
+function PutUpDoEditor({
+  action,
+  tableMin,
+  onChange,
+}: {
+  action: StrategyAction;
+  tableMin: number;
+  onChange: (action: StrategyAction) => void;
+}) {
+  const [quick, setQuick] = useState<BetKind | null>(null);
+  const bets = putUpBetsFromAction(action);
+  const numbers = quick ? numbersForTarget(quick) : [];
+
+  function pickKind(kind: BetKind) {
+    if (kind === "field" || kind === "come") {
+      onChange(addPutUpBet(action, { target: kind }));
+      setQuick(null);
+      return;
+    }
+    setQuick((cur) => (cur === kind ? null : kind));
   }
-  return action.target;
+
+  return (
+    <div className="sb-do sb-quick">
+      <p className="sb-step">Quick-add bets</p>
+      <div className="sb-types" role="group" aria-label="Put up bet type">
+        {PUT_UP_QUICK.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="sb-type"
+            aria-pressed={quick === item.id}
+            onClick={() => pickKind(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {quick && numbers.length > 0 && (
+        <div
+          className={quick === "hard" ? "sb-chips sb-chips-hard" : "sb-chips"}
+          role="group"
+          aria-label={`${quick} numbers`}
+          style={{ marginTop: "0.4rem" }}
+        >
+          {numbers.map((n) => (
+            <button
+              key={`${quick}-${n}`}
+              type="button"
+              className="sb-chip"
+              onClick={() => {
+                onChange(addPutUpBet(action, { target: quick, number: n }));
+              }}
+            >
+              {quick === "hard" ? `Hard ${n}` : n}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="space-y-2" style={{ marginTop: "0.55rem" }}>
+        {bets.length === 0 && <p className="sb-empty">No bets in this Put up rule yet.</p>}
+        {bets.map((bet, index) => {
+          const name = putUpBetLabel(bet);
+          return (
+            <div key={`${putUpTargetOf(bet) ?? "bet"}-${bet.number ?? "x"}-${index}`} className="sb-bet">
+              <div className="sb-bet-top">
+                <span className="sb-bet-name">{name}</span>
+                <button
+                  type="button"
+                  className="sb-remove-bet"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => onChange(removePutUpBet(action, index))}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="sb-bet-edit">
+                <label className="sb-dollars">
+                  $
+                  <OptionalDollarsInput
+                    value={bet.dollars}
+                    placeholder="Min"
+                    ariaLabel={`${name} put up dollars, blank for table min ${tableMin}`}
+                    onCommit={(n) => onChange(updatePutUpBet(action, index, { dollars: n }))}
+                  />
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {putUpMissingBets(action) && (
+        <p className="sb-warn" role="alert">
+          {EMPTY_PUT_UP_WARNING}
+        </p>
+      )}
+    </div>
+  );
 }
 
-function targetChoices(action: StrategyAction): { value: string; label: string }[] {
-  const options: { value: string; label: string }[] = [
-    { value: "this", label: "The bet that just hit" },
-    { value: "all", label: "All bets" },
-    { value: "pass", label: "Pass line" },
-    { value: "dont", label: "Don't Pass" },
-    { value: "field", label: "Field" },
-    { value: "come", label: "Come" },
-    ...PLACE.map((n) => ({ value: `place-${n}`, label: `Place ${n}` })),
-    ...BUY.map((n) => ({ value: `buy-${n}`, label: `Buy ${n}` })),
-    ...PLACE.map((n) => ({ value: `lay-${n}`, label: `Lay ${n}` })),
-    ...HARD.map((n) => ({ value: `hard-${n}`, label: `Hard ${n}` })),
-  ];
-  const current = targetKey(action);
-  if (!options.some((o) => o.value === current)) {
-    options.unshift({ value: current, label: actionTargetLabel(action) });
-  }
-  return options;
+function TargetedDoEditor({
+  action,
+  onChange,
+}: {
+  action: StrategyAction;
+  onChange: (action: StrategyAction) => void;
+}) {
+  const selected = actionBoxes(action);
+  const numbers = numbersForTarget(action.target);
+  return (
+    <div className="sb-do">
+      <p className="sb-step">Which bet</p>
+      <div className="sb-types sb-types-do" role="group" aria-label="Bet target">
+        {DO_TARGETS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="sb-type"
+            aria-pressed={action.target === item.id}
+            onClick={() => onChange(setActionTarget(action, item.id))}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {isNumberedTarget(action.target) && (
+        <div
+          className={action.target === "hard" ? "sb-chips sb-chips-hard" : "sb-chips"}
+          role="group"
+          aria-label={`${action.target} numbers`}
+          style={{ marginTop: "0.4rem" }}
+        >
+          {numbers.map((n) => {
+            const on = selected.includes(n);
+            return (
+              <button
+                key={`${action.target}-${n}`}
+                type="button"
+                className="sb-chip"
+                aria-pressed={on}
+                onClick={() => onChange(toggleActionNumber(action, n))}
+              >
+                {action.target === "hard" ? `Hard ${n}` : n}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {numberedTargetMissingNumbers(action) && (
+        <p className="sb-warn" role="alert">
+          {EMPTY_NUMBERS_WARNING}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function RuleRow({
   rule,
+  tableMin,
   onChange,
   onRemove,
 }: {
   rule: StrategyRule;
+  tableMin: number;
   onChange: (r: StrategyRule) => void;
   onRemove: () => void;
 }) {
@@ -1514,11 +1680,7 @@ function RuleRow({
             const kind = e.target.value as ActionKind;
             onChange({
               ...rule,
-              action: {
-                ...action,
-                kind,
-                dollars: kind === "putUp" ? action.dollars : undefined,
-              },
+              action: switchActionKind(action, kind),
             });
           }}
           className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
@@ -1536,56 +1698,17 @@ function RuleRow({
         </select>
       </label>
       {action.kind === "putUp" && (
-        <label className="flex items-center gap-1 text-xs relative z-10">
-          $
-          <OptionalDollarsInput
-            value={action.dollars}
-            placeholder="Min"
-            ariaLabel="Put up dollars, blank for table min"
-            onCommit={(n) => onChange({ ...rule, action: { ...action, dollars: n } })}
-          />
-        </label>
+        <PutUpDoEditor
+          action={action}
+          tableMin={tableMin}
+          onChange={(next) => onChange({ ...rule, action: next })}
+        />
       )}
-      {action.kind !== "reset" && (
-        <label className="block text-xs">
-          Target
-          <select
-            value={targetKey(action)}
-            onChange={(e) => {
-              const v = e.target.value;
-              const numbered = v.match(/^(place|buy|lay|hard|come)-(\d+(?:-\d+)*)$/);
-              if (numbered) {
-                const nums = numbered[2].split("-").map(Number) as Box[];
-                onChange({
-                  ...rule,
-                  action: {
-                    ...action,
-                    target: numbered[1] as StrategyAction["target"],
-                    number: nums[0],
-                    numbers: nums.length > 1 ? nums : undefined,
-                  },
-                });
-              } else {
-                onChange({
-                  ...rule,
-                  action: {
-                    ...action,
-                    target: v as StrategyAction["target"],
-                    number: undefined,
-                    numbers: undefined,
-                  },
-                });
-              }
-            }}
-            className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
-          >
-            {targetChoices(action).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      {action.kind !== "reset" && action.kind !== "putUp" && (
+        <TargetedDoEditor
+          action={action}
+          onChange={(next) => onChange({ ...rule, action: next })}
+        />
       )}
     </div>
   );
