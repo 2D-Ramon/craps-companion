@@ -48,6 +48,7 @@ import {
 import {
   ACTION_OPTIONS,
   LEGACY_ACTION_OPTIONS,
+  LEGACY_WHEN_OPTIONS,
   WHEN_OPTIONS,
   kindLabel,
   phaseLabel,
@@ -1617,6 +1618,11 @@ function RuleRow({
           className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
         >
           {WHEN_OPTIONS.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+          {LEGACY_WHEN_OPTIONS.filter((o) => o.id === when.kind).map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
             </option>

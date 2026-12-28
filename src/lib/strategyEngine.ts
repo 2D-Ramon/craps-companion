@@ -963,15 +963,20 @@ export function afterRoll(
   return { bets: next, hits: nextHits };
 }
 
+/** Triggers offered for new If / when rules. */
 export const WHEN_OPTIONS: { id: WhenKind; label: string }[] = [
-  { id: "comeout", label: "On come out" },
-  { id: "pointSet", label: "When the point is set" },
-  { id: "pointOn", label: "While the point is on" },
   { id: "hit", label: "If a number hits" },
   { id: "hitsCount", label: "If it hits this many times" },
   { id: "roll", label: "If the roll is" },
-  { id: "pointMade", label: "When the point is made" },
   { id: "sevenOut", label: "On seven-out" },
+];
+
+/** Kept so a saved strategy that still has one of these can be shown, not offered for new rules. */
+export const LEGACY_WHEN_OPTIONS: { id: WhenKind; label: string }[] = [
+  { id: "comeout", label: "On come out" },
+  { id: "pointSet", label: "When the point is set" },
+  { id: "pointOn", label: "While the point is on" },
+  { id: "pointMade", label: "When the point is made" },
 ];
 
 /** Actions the engine actually runs. Same bet, mark off, and mark working are not offered. */
