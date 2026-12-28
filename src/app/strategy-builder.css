@@ -19,6 +19,54 @@
   gap: 0.15rem;
 }
 
+.sb-do-block {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  border-radius: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 18%, transparent);
+  background: rgba(0, 0, 0, 0.18);
+  padding: 0.5rem;
+  scroll-margin-top: 4.5rem;
+  scroll-margin-bottom: 7.5rem;
+}
+
+.sb-do-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sb-remove-do,
+.sb-add-do {
+  min-height: 44px;
+  border-radius: 0.5rem;
+  font-weight: 700;
+}
+
+.sb-remove-do {
+  flex: 0 0 auto;
+  min-width: 44px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--danger);
+  font-size: 0.75rem;
+  padding: 0 0.65rem;
+}
+
+.sb-add-do {
+  width: 100%;
+  border: 1px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold);
+  font-size: 0.9rem;
+  padding: 0.55rem 0.75rem;
+  scroll-margin-bottom: 7.5rem;
+}
+
 .sb-types-do .sb-type {
   white-space: normal;
   line-height: 1.15;
@@ -273,7 +321,9 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn,
 html.dir-A .felt-bg:not(.shell-practice) .sb-chip,
 html.dir-A .felt-bg:not(.shell-practice) .sb-type,
 html.dir-A .felt-bg:not(.shell-practice) .sb-remove-block,
-html.dir-A .felt-bg:not(.shell-practice) .sb-remove-bet {
+html.dir-A .felt-bg:not(.shell-practice) .sb-remove-bet,
+html.dir-A .felt-bg:not(.shell-practice) .sb-remove-do,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-do {
   border-radius: 3px !important;
   font-family: var(--font-display);
   letter-spacing: 0.04em;
@@ -291,10 +341,15 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
   white-space: normal !important;
 }
 
-html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn {
+html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-do {
   border: 2px solid var(--gold) !important;
   background: color-mix(in srgb, var(--gold) 18%, #03140e) !important;
   color: var(--gold) !important;
+}
+
+html.dir-A .felt-bg:not(.shell-practice) .sb-do-block {
+  border-radius: 3px;
 }
 
 html.dir-A .felt-bg:not(.shell-practice) .sb-chip[aria-pressed="true"],
@@ -308,7 +363,9 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn,
 html.dir-C .felt-bg:not(.shell-practice) .sb-chip,
 html.dir-C .felt-bg:not(.shell-practice) .sb-type,
 html.dir-C .felt-bg:not(.shell-practice) .sb-remove-block,
-html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet {
+html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet,
+html.dir-C .felt-bg:not(.shell-practice) .sb-remove-do,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-do {
   border-radius: 8px !important;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -325,10 +382,16 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
   white-space: normal !important;
 }
 
-html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn {
+html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-do {
   border: 1px dashed var(--gold) !important;
   background: transparent !important;
   color: var(--gold) !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-do-block {
+  border-color: var(--edge);
+  background: rgba(5, 10, 26, 0.45);
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .sb-chip[aria-pressed="true"],

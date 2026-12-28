@@ -563,3 +563,42 @@ test("multi-bet putUp specs survive edit in place and a reload", () => {
   assert.equal(loaded.customStrategies[0]?.rules[0]?.action.bets?.[0]?.dollars, 12);
   assert.equal(loaded.customStrategies[0]?.rules[0]?.action.bets?.[1]?.target, "field");
 });
+
+test("multi-Do actions survive edit in place and a reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Swap the six",
+      instructions: [],
+      comeout: [],
+      point: [],
+      rules: [
+        {
+          id: "r-swap",
+          when: { kind: "hit", numbers: [6] },
+          action: { kind: "takeDown", target: "place", number: 6 },
+          actions: [
+            { kind: "takeDown", target: "place", number: 6 },
+            { kind: "putUp", target: "place", number: 8, dollars: 12 },
+          ],
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    44,
+    "custom-multi-do",
+  );
+  assert.equal(saved.saved.rules[0]?.action.kind, "takeDown");
+  assert.equal(saved.saved.rules[0]?.actions?.length, 2);
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: saved.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.actions?.[1]?.kind, "putUp");
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.actions?.[1]?.dollars, 12);
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.action.kind, "takeDown");
+});

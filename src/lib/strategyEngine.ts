@@ -33,6 +33,8 @@ import {
   putUpBetsFromAction,
   putUpBetsLabel,
   putUpTargetOf,
+  ruleActions,
+  withRuleActions,
 } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
@@ -103,24 +105,31 @@ function cleanStartBet(b: StartBet): StartBet {
   return next;
 }
 
-function cleanRule(r: StrategyRule): StrategyRule {
-  const onlyOnPoints = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
+function cleanAction(raw: StrategyAction): StrategyAction {
   const dollars =
-    r.action.kind === "putUp" && r.action.dollars != null && Number(r.action.dollars) > 0
-      ? Math.round(Number(r.action.dollars))
+    raw.kind === "putUp" && raw.dollars != null && Number(raw.dollars) > 0
+      ? Math.round(Number(raw.dollars))
       : undefined;
-  const when = { ...r.when };
-  if (onlyOnPoints) when.onlyOnPoints = onlyOnPoints;
-  else delete when.onlyOnPoints;
-  const action = { ...r.action };
+  const action = { ...raw };
   if (dollars) action.dollars = dollars;
   else delete action.dollars;
-  if (r.action.kind === "putUp" && Array.isArray(r.action.bets)) {
-    action.bets = cleanPutUpBets(r.action.bets);
+  if (raw.kind === "putUp" && Array.isArray(raw.bets)) {
+    action.bets = cleanPutUpBets(raw.bets);
   } else {
     delete action.bets;
   }
-  return { ...r, when, action };
+  return action;
+}
+
+function cleanRule(r: StrategyRule): StrategyRule {
+  const onlyOnPoints = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
+  const when = { ...r.when };
+  if (onlyOnPoints) when.onlyOnPoints = onlyOnPoints;
+  else delete when.onlyOnPoints;
+  const source = Array.isArray(r.actions) && r.actions.length ? r.actions : r.action ? [r.action] : [];
+  const actions = source.map(cleanAction);
+  const fallback = actions[0] ?? cleanAction(r.action);
+  return withRuleActions({ ...r, when, action: fallback }, actions.length ? actions : [fallback]);
 }
 
 /** True when this point filter allows the bet or rule on the puck in force. */
@@ -314,11 +323,12 @@ export function actionLabel(a: StrategyAction): string {
 export function ruleLine(r: StrategyRule): string {
   const pts = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
   const list = pts?.length ? pts.join(" or ") : "";
+  const dos = ruleActions(r).map(actionLabel).join(" + ");
   if (r.when.kind === "pointOn" && list) {
-    return `If point is ${list} → ${actionLabel(r.action)}`;
+    return `If point is ${list} → ${dos}`;
   }
   const scope = list ? ` while point is ${list}` : "";
-  return `${whenLabel(r.when)}${scope} → ${actionLabel(r.action)}`;
+  return `${whenLabel(r.when)}${scope} → ${dos}`;
 }
 
 export function describeCustom(c: CustomStrategy): string {
@@ -934,18 +944,25 @@ export function afterRoll(
   for (const rule of m.rules) {
     if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList)) continue;
     if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
-    applyAction(
-      rule.action,
-      next,
-      table,
-      isBox ? box : null,
-      m,
-      call.puck.on,
-      roll,
-      rule.when.kind,
-      call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
-      left,
-    );
+    const workingAtStart = workingAmount(next);
+    let cashNow = left;
+    for (const action of ruleActions(rule)) {
+      applyAction(
+        action,
+        next,
+        table,
+        isBox ? box : null,
+        m,
+        call.puck.on,
+        roll,
+        rule.when.kind,
+        call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
+        cashNow,
+      );
+      if (left != null) {
+        cashNow = Math.max(0, left - (workingAmount(next) - workingAtStart));
+      }
+    }
   }
 
   if (call.sevenOut) {

@@ -39,11 +39,13 @@ import {
   putUpMissingBets,
   putUpTargetOf,
   removePutUpBet,
+  ruleActions,
   rulesSaveError,
   setActionTarget,
   switchActionKind,
   toggleActionNumber,
   updatePutUpBet,
+  withRuleActions,
 } from "@/lib/ruleActions";
 import {
   ACTION_OPTIONS,
@@ -1591,7 +1593,17 @@ function RuleRow({
   onRemove: () => void;
 }) {
   const when = rule.when;
-  const action = rule.action;
+  const actions = ruleActions(rule);
+  const multi = actions.length > 1;
+
+  function setActions(next: StrategyAction[]) {
+    onChange(withRuleActions(rule, next));
+  }
+
+  function patchAction(index: number, next: StrategyAction) {
+    setActions(actions.map((action, i) => (i === index ? next : action)));
+  }
+
   return (
     <div className="rounded-lg border border-gold/15 bg-black/25 px-2 py-2 space-y-2 text-sm">
       <div className="flex justify-between">
@@ -1678,44 +1690,65 @@ function RuleRow({
           />
         </label>
       )}
-      <label className="block text-xs">
-        Do
-        <select
-          value={action.kind}
-          onChange={(e) => {
-            const kind = e.target.value as ActionKind;
-            onChange({
-              ...rule,
-              action: switchActionKind(action, kind),
-            });
-          }}
-          className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
-        >
-          {ACTION_OPTIONS.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-          {LEGACY_ACTION_OPTIONS.filter((o) => o.id === action.kind).map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {action.kind === "putUp" && (
-        <PutUpDoEditor
-          action={action}
-          tableMin={tableMin}
-          onChange={(next) => onChange({ ...rule, action: next })}
-        />
-      )}
-      {action.kind !== "reset" && action.kind !== "putUp" && (
-        <TargetedDoEditor
-          action={action}
-          onChange={(next) => onChange({ ...rule, action: next })}
-        />
-      )}
+      {actions.map((action, index) => (
+        <div key={`${rule.id}-do-${index}`} className="sb-do-block">
+          <div className="sb-do-head">
+            <label className="block text-xs flex-1 min-w-0">
+              {multi ? `Do ${index + 1}` : "Do"}
+              <select
+                value={action.kind}
+                onChange={(e) => {
+                  const kind = e.target.value as ActionKind;
+                  patchAction(index, switchActionKind(action, kind));
+                }}
+                className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
+              >
+                {ACTION_OPTIONS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+                {LEGACY_ACTION_OPTIONS.filter((o) => o.id === action.kind).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {multi && (
+              <button
+                type="button"
+                className="sb-remove-do"
+                onClick={() => setActions(actions.filter((_, i) => i !== index))}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          {action.kind === "putUp" && (
+            <PutUpDoEditor
+              action={action}
+              tableMin={tableMin}
+              onChange={(next) => patchAction(index, next)}
+            />
+          )}
+          {action.kind !== "reset" && action.kind !== "putUp" && (
+            <TargetedDoEditor
+              action={action}
+              onChange={(next) => patchAction(index, next)}
+            />
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        className="sb-add-do"
+        onClick={() =>
+          setActions([...actions, { kind: "press", target: "place", number: 6 }])
+        }
+      >
+        + Add another Do
+      </button>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import {
   normalizeParsed,
   parseInstructions,
 } from "@/lib/parseStrategy";
-import { cleanPutUpBets } from "@/lib/ruleActions";
+import { cleanPutUpBets, withRuleActions } from "@/lib/ruleActions";
 import { cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
@@ -97,7 +97,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
   return ai.map((rule, i) => {
     const match = local[i];
     if (!match) return rule;
-    return {
+    const next: StrategyRule = {
       ...rule,
       when: {
         ...rule.when,
@@ -109,15 +109,42 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
         bets: rule.action.bets ?? match.action.bets,
       },
     };
+    if (rule.actions?.length) return withRuleActions(next, rule.actions);
+    if (match.actions?.length) return withRuleActions(next, match.actions);
+    return next;
   });
+}
+
+function hydrateAction(raw: unknown): StrategyRule["action"] {
+  const action = (raw ?? {}) as Record<string, unknown>;
+  return {
+    kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
+    target: (action.target as StrategyRule["action"]["target"]) || "place",
+    number: action.number != null ? (Number(action.number) as Box) : undefined,
+    numbers: Array.isArray(action.numbers)
+      ? (action.numbers.map(Number).filter((n) => [4, 5, 6, 8, 9, 10].includes(n)) as Box[])
+      : undefined,
+    units: action.units != null ? Number(action.units) : undefined,
+    dollars:
+      (action.kind as StrategyRule["action"]["kind"]) === "putUp" &&
+      action.dollars != null &&
+      Number(action.dollars) > 0
+        ? Math.round(Number(action.dollars))
+        : undefined,
+    bets:
+      (action.kind as StrategyRule["action"]["kind"]) === "putUp" && Array.isArray(action.bets)
+        ? cleanPutUpBets(action.bets)
+        : undefined,
+  };
 }
 
 function hydrateRules(raw: unknown): StrategyRule[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((r: Record<string, unknown>) => {
     const when = (r.when ?? {}) as Record<string, unknown>;
-    const action = (r.action ?? {}) as Record<string, unknown>;
-    return {
+    const extras = Array.isArray(r.actions) ? r.actions.map(hydrateAction) : [];
+    const action = extras[0] ?? hydrateAction(r.action);
+    const rule: StrategyRule = {
       id: rid(),
       when: {
         kind: (when.kind as StrategyRule["when"]["kind"]) || "hit",
@@ -133,27 +160,10 @@ function hydrateRules(raw: unknown): StrategyRule[] {
             ? undefined
             : cleanOnPoints(when.onlyOnPoints),
       },
-      action: {
-        kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
-        target: (action.target as StrategyRule["action"]["target"]) || "place",
-        number: action.number != null ? (Number(action.number) as Box) : undefined,
-        numbers: Array.isArray(action.numbers)
-          ? (action.numbers.map(Number).filter((n) => [4, 5, 6, 8, 9, 10].includes(n)) as Box[])
-          : undefined,
-        units: action.units != null ? Number(action.units) : undefined,
-        dollars:
-          (action.kind as StrategyRule["action"]["kind"]) === "putUp" &&
-          action.dollars != null &&
-          Number(action.dollars) > 0
-            ? Math.round(Number(action.dollars))
-            : undefined,
-        bets:
-          (action.kind as StrategyRule["action"]["kind"]) === "putUp" && Array.isArray(action.bets)
-            ? cleanPutUpBets(action.bets)
-            : undefined,
-      },
+      action,
       note: String(r.note ?? ""),
     };
+    return extras.length > 1 ? withRuleActions(rule, extras) : rule;
   });
 }
 

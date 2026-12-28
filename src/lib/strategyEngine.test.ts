@@ -1227,3 +1227,93 @@ test("legacy when kinds still resolve labels and execute", () => {
   assert.equal(pointMadePlayed.puck.on, false);
   assert.equal(pointMadePlayed.bets.pass, 20);
 });
+
+test("multi-Do rules run every action in order", () => {
+  const custom = plan({
+    id: "custom-multi-do-order",
+    name: "Press then take down",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "order",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6 },
+        actions: [
+          { kind: "press", target: "place", number: 6 },
+          { kind: "takeDown", target: "place", number: 6 },
+        ],
+        note: "",
+      },
+    ],
+  });
+  const played = play(custom, [roll(8), roll(6)]);
+  assert.equal(played.bets.place[6] ?? 0, 0);
+});
+
+test("take down frees bankroll for the next Put up in the same rule", () => {
+  const custom = plan({
+    id: "custom-multi-do-bankroll",
+    name: "Take down then put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "swap",
+        when: { kind: "pointOn" },
+        action: { kind: "takeDown", target: "place", number: 6 },
+        actions: [
+          { kind: "takeDown", target: "place", number: 6 },
+          { kind: "putUp", target: "place", number: 8, dollars: 12 },
+        ],
+        note: "",
+      },
+    ],
+  });
+  const onlyPut = plan({
+    ...custom,
+    id: "custom-put-only",
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 8, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const capped = replayTable({
+    strategyId: onlyPut.id,
+    table,
+    rolls: [roll(8), roll(9)],
+    customs: [onlyPut],
+    buyIn: 30,
+  });
+  assert.ok((capped.bets.place[8] ?? 0) < 12);
+
+  const swapped = replayTable({
+    strategyId: custom.id,
+    table,
+    rolls: [roll(8), roll(9)],
+    customs: [custom],
+    buyIn: 30,
+  });
+  assert.equal(swapped.bets.place[6] ?? 0, 0);
+  assert.equal(swapped.bets.place[8], 12);
+});
+
+test("ruleLine joins multi-Do actions", () => {
+  assert.equal(
+    ruleLine({
+      id: "multi-do-line",
+      when: { kind: "hitsCount", numbers: [6], hits: 2 },
+      action: { kind: "takeDown", target: "place", number: 6 },
+      actions: [
+        { kind: "takeDown", target: "place", number: 6 },
+        { kind: "putUp", target: "place", number: 8, dollars: 12 },
+      ],
+      note: "",
+    }),
+    "If 6 hits twice → Take down Place 6 + Put up Place 8 $12",
+  );
+});
