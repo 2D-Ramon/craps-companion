@@ -5,7 +5,14 @@ import { parseStrategyText } from "./parseStrategy";
 import { hardPays, hardRollResult, maxOddsAmount, passOddsPays, dontOddsPays, settle, workingAmount } from "./payouts";
 import { draftFromCustom } from "./parseStrategy";
 import { betsAfterRoll, seedBets } from "./strategies";
-import { migrateCustom, oddsStake, ruleLine } from "./strategyEngine";
+import {
+  LEGACY_WHEN_OPTIONS,
+  WHEN_OPTIONS,
+  migrateCustom,
+  oddsStake,
+  ruleLine,
+  whenLabel,
+} from "./strategyEngine";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
 const table: TableRules = {
@@ -1124,5 +1131,189 @@ test("ruleLine lists mixed putUp bets and multi-number press targets", () => {
       note: "",
     }),
     "If 6 hits → Press Place 5 and 6 and 8",
+  );
+});
+
+test("WHEN_OPTIONS hides come-out and point-phase triggers kept for saved rules", () => {
+  const offered = WHEN_OPTIONS.map((o) => o.id);
+  const legacy = LEGACY_WHEN_OPTIONS.map((o) => o.id);
+  assert.deepEqual(offered, ["hit", "hitsCount", "roll", "sevenOut"]);
+  assert.deepEqual(legacy, ["comeout", "pointSet", "pointOn", "pointMade"]);
+  for (const id of legacy) {
+    assert.equal(offered.includes(id), false);
+  }
+  assert.equal(WHEN_OPTIONS[0]?.label, "If a number hits");
+  assert.equal(LEGACY_WHEN_OPTIONS.find((o) => o.id === "comeout")?.label, "On come out");
+  assert.equal(LEGACY_WHEN_OPTIONS.find((o) => o.id === "pointSet")?.label, "When the point is set");
+  assert.equal(LEGACY_WHEN_OPTIONS.find((o) => o.id === "pointOn")?.label, "While the point is on");
+  assert.equal(LEGACY_WHEN_OPTIONS.find((o) => o.id === "pointMade")?.label, "When the point is made");
+});
+
+test("legacy when kinds still resolve labels and execute", () => {
+  assert.equal(whenLabel({ kind: "comeout" }), "On come out");
+  assert.equal(whenLabel({ kind: "pointSet" }), "When the point is set");
+  assert.equal(whenLabel({ kind: "pointOn" }), "While the point is on");
+  assert.equal(whenLabel({ kind: "pointMade" }), "When the point is made");
+
+  const comeoutRule = plan({
+    id: "custom-legacy-comeout",
+    name: "Come-out press",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "comeout",
+        when: { kind: "comeout" },
+        action: { kind: "press", target: "pass" },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(ruleLine(comeoutRule.rules[0]!), "On come out → Press Pass line");
+  const comeoutPlayed = play(comeoutRule, [roll(6)]);
+  assert.equal(comeoutPlayed.puck.on && comeoutPlayed.puck.point, 6);
+  assert.equal(comeoutPlayed.bets.pass, 20);
+
+  const pointSetRule = plan({
+    id: "custom-legacy-point-set",
+    name: "Point set press",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "pointSet",
+        when: { kind: "pointSet" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(ruleLine(pointSetRule.rules[0]!), "When the point is set → Press Place 6");
+  const pointSetPlayed = play(pointSetRule, [roll(6)]);
+  assert.equal(pointSetPlayed.puck.on && pointSetPlayed.puck.point, 6);
+  assert.equal(pointSetPlayed.bets.place[6], 24);
+
+  const pointOnRule = plan({
+    id: "custom-legacy-point-on",
+    name: "Point on put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "pointOn",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(ruleLine(pointOnRule.rules[0]!), "While the point is on → Put up Place 6 $12");
+  const pointOnPlayed = play(pointOnRule, [roll(8), roll(9)]);
+  assert.equal(pointOnPlayed.bets.place[6], 12);
+
+  const pointMadeRule = plan({
+    id: "custom-legacy-point-made",
+    name: "Point made press",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "pointMade",
+        when: { kind: "pointMade" },
+        action: { kind: "press", target: "pass" },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(ruleLine(pointMadeRule.rules[0]!), "When the point is made → Press Pass line");
+  const pointMadePlayed = play(pointMadeRule, [roll(6), roll(6)]);
+  assert.equal(pointMadePlayed.puck.on, false);
+  assert.equal(pointMadePlayed.bets.pass, 20);
+});
+
+test("multi-Do rules run every action in order", () => {
+  const custom = plan({
+    id: "custom-multi-do-order",
+    name: "Press then take down",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "order",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6 },
+        actions: [
+          { kind: "press", target: "place", number: 6 },
+          { kind: "takeDown", target: "place", number: 6 },
+        ],
+        note: "",
+      },
+    ],
+  });
+  const played = play(custom, [roll(8), roll(6)]);
+  assert.equal(played.bets.place[6] ?? 0, 0);
+});
+
+test("take down frees bankroll for the next Put up in the same rule", () => {
+  const custom = plan({
+    id: "custom-multi-do-bankroll",
+    name: "Take down then put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "swap",
+        when: { kind: "pointOn" },
+        action: { kind: "takeDown", target: "place", number: 6 },
+        actions: [
+          { kind: "takeDown", target: "place", number: 6 },
+          { kind: "putUp", target: "place", number: 8, dollars: 12 },
+        ],
+        note: "",
+      },
+    ],
+  });
+  const onlyPut = plan({
+    ...custom,
+    id: "custom-put-only",
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 8, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const capped = replayTable({
+    strategyId: onlyPut.id,
+    table,
+    rolls: [roll(8), roll(9)],
+    customs: [onlyPut],
+    buyIn: 30,
+  });
+  assert.ok((capped.bets.place[8] ?? 0) < 12);
+
+  const swapped = replayTable({
+    strategyId: custom.id,
+    table,
+    rolls: [roll(8), roll(9)],
+    customs: [custom],
+    buyIn: 30,
+  });
+  assert.equal(swapped.bets.place[6] ?? 0, 0);
+  assert.equal(swapped.bets.place[8], 12);
+});
+
+test("ruleLine joins multi-Do actions", () => {
+  assert.equal(
+    ruleLine({
+      id: "multi-do-line",
+      when: { kind: "hitsCount", numbers: [6], hits: 2 },
+      action: { kind: "takeDown", target: "place", number: 6 },
+      actions: [
+        { kind: "takeDown", target: "place", number: 6 },
+        { kind: "putUp", target: "place", number: 8, dollars: 12 },
+      ],
+      note: "",
+    }),
+    "If 6 hits twice → Take down Place 6 + Put up Place 8 $12",
   );
 });

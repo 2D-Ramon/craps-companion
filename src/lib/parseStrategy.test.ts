@@ -76,11 +76,13 @@ test("buy, lay, field, pass, come, and hard rules keep their bet type", () => {
   assert.equal(made.rules[0]?.when.kind, "pointMade");
   assert.equal(made.rules[0]?.action.target, "pass");
   assert.equal(made.comeout.some((b) => b.kind === "pass"), true);
+  assert.equal(ruleLine(made.rules[0]), "When the point is made → Press Pass line");
 
   const set = parseStrategyText("When the point is set, press place 6");
   assert.equal(set.rules[0]?.when.kind, "pointSet");
   assert.equal(set.rules[0]?.action.target, "place");
   assert.equal(set.rules[0]?.action.number, 6);
+  assert.equal(ruleLine(set.rules[0]), "When the point is set → Press Place 6");
 });
 
 test("ordinal hits and take the field down become a real rule", () => {
@@ -182,6 +184,7 @@ test("seven-out, come-out, and point-on rules keep their triggers", () => {
   assert.equal(comeOut.rules[0]?.when.kind, "comeout");
   assert.equal(comeOut.rules[0]?.action.kind, "press");
   assert.equal(comeOut.rules[0]?.action.target, "pass");
+  assert.equal(ruleLine(comeOut.rules[0]), "On come out → Press Pass line");
   assert.equal(comeOut.unparsed.length, 0);
 });
 

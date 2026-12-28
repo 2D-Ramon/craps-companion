@@ -256,15 +256,45 @@ export function numberedTargetMissingNumbers(action: StrategyAction): boolean {
   return actionBoxes(action).length === 0;
 }
 
+/** Actions this rule runs, in order. Legacy rules keep a single `action`. */
+export function ruleActions(rule: StrategyRule): StrategyAction[] {
+  if (Array.isArray(rule.actions) && rule.actions.length) return rule.actions;
+  return [rule.action];
+}
+
+/**
+ * Write the Do list. `action` stays `actions[0]` so older readers keep working.
+ * A single action drops `actions` so saved single-Do rules stay unchanged.
+ */
+export function withRuleActions(rule: StrategyRule, actions: StrategyAction[]): StrategyRule {
+  const next = actions.length ? actions : [rule.action];
+  const out: StrategyRule = { ...rule, action: next[0]! };
+  if (next.length > 1) out.actions = next;
+  else delete out.actions;
+  return out;
+}
+
+export function actionDoProblem(action: StrategyAction): string | null {
+  if (putUpMissingBets(action)) return EMPTY_PUT_UP_WARNING;
+  if (numberedTargetMissingNumbers(action)) return EMPTY_NUMBERS_WARNING;
+  return null;
+}
+
 export function ruleDoProblem(rule: StrategyRule): string | null {
-  if (putUpMissingBets(rule.action)) return EMPTY_PUT_UP_WARNING;
-  if (numberedTargetMissingNumbers(rule.action)) return EMPTY_NUMBERS_WARNING;
+  for (const action of ruleActions(rule)) {
+    const problem = actionDoProblem(action);
+    if (problem) return problem;
+  }
   return null;
 }
 
 export function rulesSaveError(rules: StrategyRule[]): string | null {
-  if (rules.some((rule) => putUpMissingBets(rule.action))) return EMPTY_PUT_UP_SAVE_ERROR;
-  if (rules.some((rule) => numberedTargetMissingNumbers(rule.action))) return EMPTY_NUMBERS_SAVE_ERROR;
+  if (rules.some((rule) => ruleActions(rule).some((action) => putUpMissingBets(action)))) {
+    return EMPTY_PUT_UP_SAVE_ERROR;
+  }
+  if (rules.some((rule) => ruleActions(rule).some((action) => numberedTargetMissingNumbers(action)))) {
+    return EMPTY_NUMBERS_SAVE_ERROR;
+  }
   return null;
 }
 

@@ -174,7 +174,13 @@ export type StrategyAction = {
 export type StrategyRule = {
   id: string;
   when: StrategyWhen;
+  /** First Do action. Kept in sync with `actions[0]` when a rule has more than one. */
   action: StrategyAction;
+  /**
+   * Extra Do actions on the same If / when rule.
+   * Missing or a single entry means the rule still uses `action` alone.
+   */
+  actions?: StrategyAction[];
   note: string;
 };
 
