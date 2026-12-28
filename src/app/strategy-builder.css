@@ -7,9 +7,24 @@
 .sb-quick,
 .sb-bet,
 .sb-chips,
-.sb-types {
+.sb-types,
+.sb-do {
   min-width: 0;
   max-width: 100%;
+}
+
+.sb-do {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.sb-types-do .sb-type {
+  white-space: normal;
+  line-height: 1.15;
+  font-size: 0.68rem;
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
 }
 
 .sb-point {
@@ -270,6 +285,12 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-type {
   letter-spacing: 0.03em !important;
 }
 
+html.dir-A .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
+  font-size: 0.68rem !important;
+  letter-spacing: 0.02em !important;
+  white-space: normal !important;
+}
+
 html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn {
   border: 2px solid var(--gold) !important;
   background: color-mix(in srgb, var(--gold) 18%, #03140e) !important;
@@ -296,6 +317,12 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet {
 html.dir-C .felt-bg:not(.shell-practice) .sb-type {
   font-size: 0.7rem !important;
   letter-spacing: 0.02em !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
+  font-size: 0.64rem !important;
+  letter-spacing: 0.02em !important;
+  white-space: normal !important;
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn {

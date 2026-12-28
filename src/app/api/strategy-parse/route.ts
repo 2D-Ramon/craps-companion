@@ -4,6 +4,7 @@ import {
   normalizeParsed,
   parseInstructions,
 } from "@/lib/parseStrategy";
+import { cleanPutUpBets } from "@/lib/ruleActions";
 import { cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
@@ -105,6 +106,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
       action: {
         ...rule.action,
         dollars: rule.action.dollars ?? match.action.dollars,
+        bets: rule.action.bets ?? match.action.bets,
       },
     };
   });
@@ -144,6 +146,10 @@ function hydrateRules(raw: unknown): StrategyRule[] {
           action.dollars != null &&
           Number(action.dollars) > 0
             ? Math.round(Number(action.dollars))
+            : undefined,
+        bets:
+          (action.kind as StrategyRule["action"]["kind"]) === "putUp" && Array.isArray(action.bets)
+            ? cleanPutUpBets(action.bets)
             : undefined,
       },
       note: String(r.note ?? ""),

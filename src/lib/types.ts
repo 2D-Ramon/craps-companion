@@ -142,6 +142,18 @@ export type ActionKind =
   | "working"
   | "reset";
 
+/**
+ * One bet inside a multi-bet Put up rule.
+ * `target` is the saved field; `kind` is accepted as the same value.
+ */
+export type PutUpBetSpec = {
+  target?: BetKind | "this" | "all";
+  kind?: BetKind;
+  number?: Box;
+  /** Exact wager. Missing or blank means table min. */
+  dollars?: number;
+};
+
 export type StrategyAction = {
   kind: ActionKind;
   target: BetKind | "this" | "all";
@@ -151,6 +163,12 @@ export type StrategyAction = {
   units?: number;
   /** Exact put-up wager. Missing means table min. */
   dollars?: number;
+  /**
+   * Extra Put up bets on the same rule. Missing keeps the single-bet
+   * `target` / `number` / `numbers` / `dollars` shape used by saved strategies
+   * and the parser. An empty array means the rule has no bets yet.
+   */
+  bets?: PutUpBetSpec[];
 };
 
 export type StrategyRule = {

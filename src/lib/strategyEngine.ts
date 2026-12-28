@@ -11,6 +11,7 @@ import type {
   Puck,
   Roll,
   StartBet,
+  PutUpBetSpec,
   StrategyAction,
   StrategyRule,
   StrategyWhen,
@@ -25,6 +26,14 @@ import {
   workingAmount,
 } from "./payouts";
 import type { RollCall } from "./puck";
+import {
+  actionBoxes as numberedActionBoxes,
+  cleanPutUpBets,
+  isNumberedTarget,
+  putUpBetsFromAction,
+  putUpBetsLabel,
+  putUpTargetOf,
+} from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const HARDWAYS: HardWay[] = [4, 6, 8, 10];
@@ -106,6 +115,11 @@ function cleanRule(r: StrategyRule): StrategyRule {
   const action = { ...r.action };
   if (dollars) action.dollars = dollars;
   else delete action.dollars;
+  if (r.action.kind === "putUp" && Array.isArray(r.action.bets)) {
+    action.bets = cleanPutUpBets(r.action.bets);
+  } else {
+    delete action.bets;
+  }
   return { ...r, when, action };
 }
 
@@ -281,6 +295,13 @@ export function actionLabel(a: StrategyAction): string {
   if (a.kind === "sameBet") return `Same bet / collect ${tgt}`;
   if (a.kind === "takeDown") return `Take down ${tgt}`;
   if (a.kind === "putUp") {
+    const bets = putUpBetsFromAction(a);
+    if (bets.length > 1) return `Put up ${putUpBetsLabel(bets)}`;
+    if (bets.length === 1) {
+      const amt = bets[0]?.dollars && bets[0].dollars > 0 ? ` $${Math.round(bets[0].dollars)}` : "";
+      const name = putUpBetsLabel([{ ...bets[0]!, dollars: undefined }]);
+      return `Put up ${name}${amt}`;
+    }
     const amt = a.dollars && a.dollars > 0 ? ` $${Math.round(a.dollars)}` : "";
     return `Put up ${tgt}${amt}`;
   }
@@ -413,13 +434,26 @@ type Slot = {
 };
 
 function actionBoxes(a: StrategyAction, hitBox: Box | null): Box[] {
-  if (a.numbers?.length) return a.numbers;
-  if (a.number != null) return [a.number];
+  const named = numberedActionBoxes(a);
+  if (named.length) return named;
+  if (a.numbers?.length) return a.numbers.filter((n): n is Box => BOXES.includes(n));
+  if (a.number != null && BOXES.includes(a.number)) return [a.number];
   // A come bet with no number is the flat in the come area, not the come point the roll just hit.
   if (hitBox && (a.target === "this" || a.target === "place" || a.target === "buy" || a.target === "lay" || a.target === "hard")) {
     return [hitBox];
   }
   return [];
+}
+
+function slotFromPutUpBet(spec: PutUpBetSpec): Slot | null {
+  const target = putUpTargetOf(spec);
+  if (!target || target === "this" || target === "all") return null;
+  if (isNumberedTarget(target)) {
+    if (spec.number == null) return null;
+    return { target, box: spec.number };
+  }
+  if (target === "come" && spec.number != null) return { target: "come", box: spec.number };
+  return { target };
 }
 
 function readSlot(bets: OpenBets, slot: Slot): number {
@@ -686,17 +720,41 @@ function applyAction(
   }
   if (a.kind === "putUp") {
     let left = cash;
-    for (const slot of slots) {
-      let unit =
-        a.dollars && a.dollars > 0
-          ? Math.round(a.dollars)
-          : slotUnit(custom, table, slot) * (a.units ?? 1);
-      const cur = readSlot(bets, slot);
-      if (left != null && unit > cur) {
-        unit = affordablePut(slot, cur, unit, table, left);
-        left = Math.max(0, left - putCost(slot, cur, unit, table));
+    const specs = putUpBetsFromAction(a);
+    const jobs: { slot: Slot; dollars?: number }[] = [];
+    if (specs.length) {
+      for (const spec of specs) {
+        const slot = slotFromPutUpBet(spec);
+        if (slot) jobs.push({ slot, dollars: spec.dollars });
+        else if (putUpTargetOf(spec) === "this" || putUpTargetOf(spec) === "all") {
+          for (const extra of slotsForAction(
+            { ...a, target: putUpTargetOf(spec)!, bets: undefined },
+            bets,
+            roll,
+            hitBox,
+            whenKind === "hit" || whenKind === "hitsCount",
+          )) {
+            jobs.push({ slot: extra, dollars: spec.dollars ?? a.dollars });
+          }
+        }
       }
-      if (unit > 0) writeSlot(bets, slot, unit);
+    } else if (!Array.isArray(a.bets)) {
+      for (const slot of slots) jobs.push({ slot, dollars: a.dollars });
+    }
+    const useActionDollars = !Array.isArray(a.bets);
+    for (const job of jobs) {
+      let unit =
+        job.dollars && job.dollars > 0
+          ? Math.round(job.dollars)
+          : useActionDollars && a.dollars && a.dollars > 0
+            ? Math.round(a.dollars)
+            : slotUnit(custom, table, job.slot) * (a.units ?? 1);
+      const cur = readSlot(bets, job.slot);
+      if (left != null && unit > cur) {
+        unit = affordablePut(job.slot, cur, unit, table, left);
+        left = Math.max(0, left - putCost(job.slot, cur, unit, table));
+      }
+      if (unit > 0) writeSlot(bets, job.slot, unit);
     }
     return;
   }

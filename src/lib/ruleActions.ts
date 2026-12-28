@@ -1,0 +1,341 @@
+import type {
+  ActionKind,
+  BetKind,
+  Box,
+  PutUpBetSpec,
+  StrategyAction,
+  StrategyRule,
+} from "./types";
+
+export const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
+export const HARD_BOXES: Box[] = [4, 6, 8, 10];
+
+export const PUT_UP_QUICK: { id: BetKind; label: string }[] = [
+  { id: "place", label: "Place" },
+  { id: "buy", label: "Buy" },
+  { id: "lay", label: "Lay" },
+  { id: "field", label: "Field" },
+  { id: "come", label: "Come" },
+  { id: "hard", label: "Hard ways" },
+];
+
+export const EMPTY_PUT_UP_WARNING = "Add at least one bet to this Put up rule";
+export const EMPTY_PUT_UP_SAVE_ERROR = "Add at least one bet to every Put up rule.";
+export const EMPTY_NUMBERS_WARNING = "Pick at least one number";
+export const EMPTY_NUMBERS_SAVE_ERROR =
+  "Pick at least one number for every numbered bet target.";
+
+const BET_KINDS: BetKind[] = ["pass", "dont", "field", "place", "buy", "lay", "come", "hard"];
+
+export function isBox(n: unknown): n is Box {
+  return n === 4 || n === 5 || n === 6 || n === 8 || n === 9 || n === 10;
+}
+
+export function isHardBox(n: unknown): n is 4 | 6 | 8 | 10 {
+  return n === 4 || n === 6 || n === 8 || n === 10;
+}
+
+export function isNumberedTarget(
+  target: StrategyAction["target"] | undefined,
+): target is "place" | "buy" | "lay" | "hard" {
+  return target === "place" || target === "buy" || target === "lay" || target === "hard";
+}
+
+export function numbersForTarget(target: StrategyAction["target"] | undefined): Box[] {
+  if (target === "hard") return [...HARD_BOXES];
+  if (target === "place" || target === "buy" || target === "lay") return [...BOXES];
+  return [];
+}
+
+export function actionBoxes(action: Pick<StrategyAction, "number" | "numbers">): Box[] {
+  const raw = action.numbers?.length ? action.numbers : action.number != null ? [action.number] : [];
+  return BOXES.filter((n) => raw.map(Number).includes(n));
+}
+
+function betKindOf(raw: unknown): BetKind | "this" | "all" | undefined {
+  if (raw === "this" || raw === "all") return raw;
+  if (typeof raw === "string" && (BET_KINDS as string[]).includes(raw)) return raw as BetKind;
+  return undefined;
+}
+
+export function putUpTargetOf(spec: PutUpBetSpec | undefined): BetKind | "this" | "all" | undefined {
+  if (!spec) return undefined;
+  return betKindOf(spec.target) ?? betKindOf(spec.kind);
+}
+
+function cleanDollars(raw: unknown): number | undefined {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.round(n);
+}
+
+function slotKey(target: string, number?: Box): string {
+  return number != null ? `${target}-${number}` : target;
+}
+
+/** Drop junk, keep first of each (target, number) slot. */
+export function cleanPutUpBets(raw: unknown): PutUpBetSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PutUpBetSpec[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const spec = item as PutUpBetSpec;
+    const target = putUpTargetOf(spec);
+    if (!target) continue;
+    let number: Box | undefined;
+    if (isNumberedTarget(target)) {
+      if (!isBox(spec.number)) continue;
+      if (target === "hard" && !isHardBox(spec.number)) continue;
+      number = spec.number;
+    } else if (target === "come" && isBox(spec.number)) {
+      number = spec.number;
+    }
+    const key = slotKey(target, number);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const next: PutUpBetSpec = { target };
+    if (number != null) next.number = number;
+    const dollars = cleanDollars(spec.dollars);
+    if (dollars) next.dollars = dollars;
+    out.push(next);
+  }
+  return out;
+}
+
+function specFromLegacy(
+  target: StrategyAction["target"],
+  number: Box | undefined,
+  dollars: number | undefined,
+): PutUpBetSpec | null {
+  if (isNumberedTarget(target)) {
+    if (!isBox(number)) return null;
+    if (target === "hard" && !isHardBox(number)) return null;
+    const spec: PutUpBetSpec = { target, number };
+    if (dollars) spec.dollars = dollars;
+    return spec;
+  }
+  if (target === "come" || target === "field" || target === "pass" || target === "dont" || target === "this" || target === "all") {
+    const spec: PutUpBetSpec = { target };
+    if (target === "come" && isBox(number)) spec.number = number;
+    if (dollars) spec.dollars = dollars;
+    return spec;
+  }
+  return null;
+}
+
+/**
+ * Bets a Put up rule should place. `bets: []` is empty on purpose.
+ * Missing `bets` expands legacy `target` / `number` / `numbers` / `dollars`.
+ */
+export function putUpBetsFromAction(action: StrategyAction): PutUpBetSpec[] {
+  if (action.kind !== "putUp") return [];
+  if (Array.isArray(action.bets)) return cleanPutUpBets(action.bets);
+  const dollars = cleanDollars(action.dollars);
+  if (isNumberedTarget(action.target)) {
+    const boxes = actionBoxes(action);
+    return boxes
+      .map((number) => specFromLegacy(action.target, number, dollars))
+      .filter((spec): spec is PutUpBetSpec => spec != null);
+  }
+  if (action.target === "come" && actionBoxes(action).length) {
+    return actionBoxes(action)
+      .map((number) => specFromLegacy("come", number, dollars))
+      .filter((spec): spec is PutUpBetSpec => spec != null);
+  }
+  const one = specFromLegacy(action.target, action.number, dollars);
+  return one ? [one] : [];
+}
+
+function sameDollars(bets: PutUpBetSpec[]): boolean {
+  const first = bets[0]?.dollars;
+  return bets.every((bet) => bet.dollars === first);
+}
+
+function sameTarget(bets: PutUpBetSpec[]): boolean {
+  const first = putUpTargetOf(bets[0]);
+  return bets.every((bet) => putUpTargetOf(bet) === first);
+}
+
+/**
+ * Write a Put up action. One bet stays on the legacy fields.
+ * Same type and amount with several numbers uses `numbers`.
+ * Mixed bets use `bets`.
+ */
+export function actionFromPutUpBets(
+  bets: PutUpBetSpec[],
+  fallbackTarget: StrategyAction["target"] = "place",
+): StrategyAction {
+  const clean = cleanPutUpBets(bets);
+  if (!clean.length) {
+    return { kind: "putUp", target: fallbackTarget, bets: [] };
+  }
+  if (clean.length === 1) {
+    const bet = clean[0]!;
+    const target = putUpTargetOf(bet) ?? fallbackTarget;
+    const action: StrategyAction = { kind: "putUp", target };
+    if (bet.number != null) action.number = bet.number;
+    if (bet.dollars) action.dollars = bet.dollars;
+    return action;
+  }
+  if (sameTarget(clean) && sameDollars(clean) && clean.every((bet) => bet.number != null)) {
+    const target = putUpTargetOf(clean[0]) ?? fallbackTarget;
+    const numbers = BOXES.filter((n) => clean.some((bet) => bet.number === n));
+    const action: StrategyAction = {
+      kind: "putUp",
+      target,
+      number: numbers[0],
+      numbers,
+    };
+    if (clean[0]?.dollars) action.dollars = clean[0].dollars;
+    return action;
+  }
+  const first = clean[0]!;
+  const action: StrategyAction = {
+    kind: "putUp",
+    target: putUpTargetOf(first) ?? fallbackTarget,
+    bets: clean,
+  };
+  if (first.number != null) action.number = first.number;
+  if (first.dollars) action.dollars = first.dollars;
+  return action;
+}
+
+export function addPutUpBet(action: StrategyAction, spec: PutUpBetSpec): StrategyAction {
+  const current = putUpBetsFromAction(action.kind === "putUp" ? action : { ...action, kind: "putUp" });
+  const next = cleanPutUpBets([...current, spec]);
+  return actionFromPutUpBets(next, action.target);
+}
+
+export function updatePutUpBet(
+  action: StrategyAction,
+  index: number,
+  patch: Partial<PutUpBetSpec>,
+): StrategyAction {
+  const current = putUpBetsFromAction(action);
+  const next = current.map((bet, i) => (i === index ? { ...bet, ...patch } : bet));
+  return actionFromPutUpBets(next, action.target);
+}
+
+export function removePutUpBet(action: StrategyAction, index: number): StrategyAction {
+  const current = putUpBetsFromAction(action).filter((_, i) => i !== index);
+  return actionFromPutUpBets(current, action.target);
+}
+
+export function putUpBetLabel(spec: PutUpBetSpec): string {
+  const target = putUpTargetOf(spec);
+  if (target === "this") return "that bet";
+  if (target === "all") return "all bets";
+  if (target === "pass") return "Pass line";
+  if (target === "dont") return "Don't Pass";
+  if (target === "field") return "Field";
+  if (target === "come") return spec.number != null ? `Come ${spec.number}` : "Come";
+  if (target === "buy") return `Buy ${spec.number ?? ""}`.trim();
+  if (target === "lay") return `Lay ${spec.number ?? ""}`.trim();
+  if (target === "hard") return `Hard ${spec.number ?? ""}`.trim();
+  if (target === "place") return `Place ${spec.number ?? ""}`.trim();
+  return "Bet";
+}
+
+export function putUpBetsLabel(bets: PutUpBetSpec[]): string {
+  return bets
+    .map((bet) => {
+      const name = putUpBetLabel(bet);
+      return bet.dollars && bet.dollars > 0 ? `${name} $${Math.round(bet.dollars)}` : name;
+    })
+    .join(", ");
+}
+
+export function putUpMissingBets(action: StrategyAction): boolean {
+  return action.kind === "putUp" && putUpBetsFromAction(action).length === 0;
+}
+
+export function numberedTargetMissingNumbers(action: StrategyAction): boolean {
+  if (action.kind === "reset" || action.kind === "putUp") return false;
+  if (!isNumberedTarget(action.target)) return false;
+  return actionBoxes(action).length === 0;
+}
+
+export function ruleDoProblem(rule: StrategyRule): string | null {
+  if (putUpMissingBets(rule.action)) return EMPTY_PUT_UP_WARNING;
+  if (numberedTargetMissingNumbers(rule.action)) return EMPTY_NUMBERS_WARNING;
+  return null;
+}
+
+export function rulesSaveError(rules: StrategyRule[]): string | null {
+  if (rules.some((rule) => putUpMissingBets(rule.action))) return EMPTY_PUT_UP_SAVE_ERROR;
+  if (rules.some((rule) => numberedTargetMissingNumbers(rule.action))) return EMPTY_NUMBERS_SAVE_ERROR;
+  return null;
+}
+
+export function switchActionKind(action: StrategyAction, kind: ActionKind): StrategyAction {
+  if (kind === "putUp") {
+    if (action.kind === "putUp") return actionFromPutUpBets(putUpBetsFromAction(action), action.target);
+    const seeded = putUpBetsFromAction({ ...action, kind: "putUp", bets: undefined });
+    const fallback =
+      isNumberedTarget(action.target) ||
+      action.target === "field" ||
+      action.target === "come" ||
+      action.target === "pass" ||
+      action.target === "dont"
+        ? action.target
+        : "place";
+    return actionFromPutUpBets(seeded, fallback);
+  }
+  if (action.kind === "putUp") {
+    const first = putUpBetsFromAction(action)[0];
+    const target = first ? putUpTargetOf(first) ?? "this" : action.target === "place" ? "place" : action.target;
+    const next: StrategyAction = { kind, target: target ?? "this" };
+    if (first?.number != null) next.number = first.number;
+    const rest = putUpBetsFromAction(action)
+      .filter((bet) => putUpTargetOf(bet) === putUpTargetOf(first) && bet.number != null)
+      .map((bet) => bet.number as Box);
+    if (rest.length > 1) next.numbers = BOXES.filter((n) => rest.includes(n));
+    return next;
+  }
+  const next: StrategyAction = { ...action, kind, dollars: undefined, bets: undefined };
+  delete next.dollars;
+  delete next.bets;
+  return next;
+}
+
+export function setActionTarget(
+  action: StrategyAction,
+  target: StrategyAction["target"],
+): StrategyAction {
+  const next: StrategyAction = { ...action, target };
+  if (isNumberedTarget(target)) {
+    const allowed = numbersForTarget(target);
+    const kept = actionBoxes(action).filter((n) => allowed.includes(n));
+    if (kept.length) {
+      next.number = kept[0];
+      if (kept.length > 1) next.numbers = kept;
+      else delete next.numbers;
+    } else {
+      delete next.number;
+      delete next.numbers;
+    }
+  } else {
+    delete next.number;
+    delete next.numbers;
+  }
+  delete next.bets;
+  return next;
+}
+
+export function toggleActionNumber(action: StrategyAction, n: Box): StrategyAction {
+  const allowed = numbersForTarget(action.target);
+  if (!allowed.includes(n)) return action;
+  const cur = actionBoxes(action);
+  const nextNums = cur.includes(n) ? cur.filter((x) => x !== n) : BOXES.filter((x) => cur.includes(x) || x === n);
+  const next: StrategyAction = { ...action };
+  if (!nextNums.length) {
+    delete next.number;
+    delete next.numbers;
+    return next;
+  }
+  next.number = nextNums[0];
+  if (nextNums.length > 1) next.numbers = nextNums;
+  else delete next.numbers;
+  return next;
+}

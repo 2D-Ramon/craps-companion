@@ -912,3 +912,217 @@ test("Three Point Molly still caps a later put-up by remaining bankroll", () => 
   assert.ok((played.bets.field ?? 0) < 40);
   assert.equal(played.bets.field ?? 0, Math.min(40, pocket));
 });
+
+test("legacy single-bet putUp still places the named wager", () => {
+  const custom = plan({
+    id: "custom-putup-legacy",
+    name: "Legacy put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const played = play(custom, [roll(8), roll(9)]);
+  assert.equal(played.bets.place[6], 12);
+});
+
+test("multi-bet putUp places every listed bet with its own dollars", () => {
+  const custom = plan({
+    id: "custom-putup-multi",
+    name: "Multi put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn" },
+        action: {
+          kind: "putUp",
+          target: "place",
+          number: 6,
+          dollars: 12,
+          bets: [
+            { target: "place", number: 6, dollars: 12 },
+            { target: "place", number: 8, dollars: 18 },
+            { target: "field", dollars: 15 },
+            { kind: "come" },
+          ],
+        },
+        note: "",
+      },
+    ],
+  });
+  const played = play(custom, [roll(5), roll(9)]);
+  assert.equal(played.bets.place[6], 12);
+  assert.equal(played.bets.place[8], 18);
+  assert.equal(played.bets.field, 15);
+  assert.equal(played.bets.come, 10);
+});
+
+test("empty putUp bets array does not fall back to a leftover target", () => {
+  const custom = plan({
+    id: "custom-putup-empty",
+    name: "Empty put up",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    rules: [
+      {
+        id: "up",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12, bets: [] },
+        note: "",
+      },
+    ],
+  });
+  const played = play(custom, [roll(8)]);
+  assert.equal(played.bets.place[6] ?? 0, 0);
+});
+
+test("multi-number press, take down, decrease, regress, and power press hit every listed box", () => {
+  const custom = plan({
+    id: "custom-multi-numbers",
+    name: "Inside numbers",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 5, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+      bet({ kind: "buy", phase: "point", number: 4, dollars: 10 }),
+      bet({ kind: "buy", phase: "point", number: 10, dollars: 10 }),
+      bet({ kind: "lay", phase: "point", number: 9, dollars: 10 }),
+      bet({ kind: "hard", phase: "point", number: 6, dollars: 5, odds: false }),
+      bet({ kind: "hard", phase: "point", number: 8, dollars: 5, odds: false }),
+    ],
+    rules: [
+      {
+        id: "press",
+        when: { kind: "roll", numbers: [2] },
+        action: { kind: "press", target: "place", number: 5, numbers: [5, 6, 8] },
+        note: "",
+      },
+      {
+        id: "power",
+        when: { kind: "roll", numbers: [3] },
+        action: { kind: "powerPress", target: "hard", number: 6, numbers: [6, 8] },
+        note: "",
+      },
+      {
+        id: "less",
+        when: { kind: "roll", numbers: [11] },
+        action: { kind: "decrease", target: "place", number: 6, numbers: [6, 8] },
+        note: "",
+      },
+      {
+        id: "min",
+        when: { kind: "roll", numbers: [12] },
+        action: { kind: "regress", target: "buy", number: 4, numbers: [4, 10] },
+        note: "",
+      },
+      {
+        id: "down",
+        when: { kind: "roll", numbers: [9] },
+        action: { kind: "takeDown", target: "place", number: 5, numbers: [5, 6] },
+        note: "",
+      },
+    ],
+  });
+
+  const started = play(custom, [roll(8)]);
+  assert.equal(started.bets.place[5], 10);
+  assert.equal(started.bets.place[6], 12);
+  assert.equal(started.bets.place[8], 12);
+
+  const pressed = play(custom, [roll(8), roll(2)]);
+  assert.equal(pressed.bets.place[5], 20);
+  assert.equal(pressed.bets.place[6], 24);
+  assert.equal(pressed.bets.place[8], 24);
+
+  const powered = play(custom, [roll(8), roll(3)]);
+  assert.equal(powered.bets.hard?.[6], 15);
+  assert.equal(powered.bets.hard?.[8], 15);
+
+  const less = play(custom, [roll(8), roll(2), roll(11)]);
+  assert.equal(less.bets.place[6], 12);
+  assert.equal(less.bets.place[8], 12);
+
+  const bumped = play(custom, [roll(8), roll(3)]);
+  assert.ok((bumped.bets.buy?.[4] ?? 0) >= 10);
+  const regressed = play(custom, [roll(8), roll(12)]);
+  assert.equal(regressed.bets.buy?.[4], 10);
+  assert.equal(regressed.bets.buy?.[10], 10);
+
+  const down = play(custom, [roll(8), roll(9)]);
+  assert.equal(down.bets.place[5] ?? 0, 0);
+  assert.equal(down.bets.place[6] ?? 0, 0);
+  assert.equal(down.bets.place[8], 12);
+});
+
+test("legacy collect, off, and working stay no-ops even with several numbers", () => {
+  const custom = plan({
+    id: "custom-legacy-noop",
+    name: "Legacy no-op",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "collect",
+        when: { kind: "roll", numbers: [2] },
+        action: { kind: "sameBet", target: "place", number: 6, numbers: [6, 8] },
+        note: "",
+      },
+      {
+        id: "off",
+        when: { kind: "roll", numbers: [3] },
+        action: { kind: "off", target: "place", number: 6, numbers: [6, 8] },
+        note: "",
+      },
+      {
+        id: "working",
+        when: { kind: "roll", numbers: [11] },
+        action: { kind: "working", target: "place", number: 6, numbers: [6, 8] },
+        note: "",
+      },
+    ],
+  });
+  const collected = play(custom, [roll(8), roll(2)]);
+  assert.equal(collected.bets.place[6], 12);
+  assert.equal(collected.bets.place[8], 12);
+  const markedOff = play(custom, [roll(8), roll(3)]);
+  assert.equal(markedOff.bets.place[6], 12);
+  const markedWorking = play(custom, [roll(8), roll(11)]);
+  assert.equal(markedWorking.bets.place[8], 12);
+});
+
+test("ruleLine lists mixed putUp bets and multi-number press targets", () => {
+  assert.equal(
+    ruleLine({
+      id: "multi-up",
+      when: { kind: "pointOn" },
+      action: {
+        kind: "putUp",
+        target: "place",
+        bets: [
+          { target: "place", number: 6, dollars: 12 },
+          { target: "place", number: 8, dollars: 18 },
+        ],
+      },
+      note: "",
+    }),
+    "While the point is on → Put up Place 6 $12, Place 8 $18",
+  );
+  assert.equal(
+    ruleLine({
+      id: "multi-press",
+      when: { kind: "hit", numbers: [6] },
+      action: { kind: "press", target: "place", number: 5, numbers: [5, 6, 8] },
+      note: "",
+    }),
+    "If 6 hits → Press Place 5 and 6 and 8",
+  );
+});
