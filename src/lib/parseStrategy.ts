@@ -20,6 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
+import { cleanAmountsByPair, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -268,6 +269,56 @@ function splitClauses(t: string): string[] {
 }
 
 type ActKind = StrategyAction["kind"] | "unsupported";
+
+function pointDoKind(t: string): "pointOdds" | "betPoint" | null {
+  if (/\bodds\b/.test(t) && /\b(?:behind|on)\s+(?:the\s+)?point\b/.test(t)) return "pointOdds";
+  if (/\bplace\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
+  if (/\bbuy\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
+  return null;
+}
+
+function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefined {
+  const found: OddsByPoint = {};
+  const pair = `(${PAIR_SRC})`;
+  const named = new RegExp(`«(\\d+)»\\s*(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi");
+  let m: RegExpExecArray | null;
+  while ((m = named.exec(tagged))) {
+    rememberPair(found, pairFromPhrase(m[2] ?? ""), Number(m[1] ?? 0));
+  }
+  if (Object.keys(found).length) return cleanAmountsByPair(found);
+  if (loose.length === 1 && loose[0]! > 0) {
+    const n = Math.round(loose[0]!);
+    return { "4/10": n, "5/9": n, "6/8": n };
+  }
+  return undefined;
+}
+
+function pointDoAction(tagged: string, body: string, loose: number[]): StrategyAction | null {
+  const kind = pointDoKind(body) ?? pointDoKind(tagged);
+  if (!kind) return null;
+  const amountsByPair = pointDoAmounts(tagged, loose);
+  if (kind === "pointOdds") {
+    const dont = /\b(?:don't|dont)\b/.test(body) && /\bpass\b/.test(body);
+    const add = /\b(?:add|more|raise|increase)\b/.test(body);
+    return defaultPointOddsAction({
+      lineSide: dont ? "dontPass" : "pass",
+      amountsByPair,
+      oddsAdjust: add ? "add" : "set",
+    });
+  }
+  return defaultBetPointAction({
+    pointBetKind: /\bbuy\b/.test(body) ? "buy" : "place",
+    amountsByPair,
+  });
+}
+
+function stripPointDoPhrases(t: string): string {
+  return t
+    .replace(/\b(?:put\s+)?(?:«\d+»\s*)?odds(?:\s+of)?(?:\s*«\d+»)?\s+(?:behind|on)\s+(?:the\s+)?point\b/gi, " ")
+    .replace(/\b(?:place|buy)\s+(?:the\s+)?point(?:\s+number)?\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function actionKind(t: string): ActKind | null {
   const real = /\b(power\s*press|press|increase|regress|decrease|take|pull|put\s+|reset)\b/.test(t);
@@ -832,7 +883,9 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     if (explicit) carried = explicit;
     else if (hasPointLanguage(body) || scoped.points) carried = phase;
 
-    const split = splitBetAndRule(body);
+    const pointDo = pointDoAction(tagged, body, bound.loose);
+    const spokenBets = pointDo ? stripPointDoPhrases(body) : body;
+    const split = splitBetAndRule(pointDo ? spokenBets : body);
     const scopedAct = scoped.points ? actionKind(body) : null;
     const scopedAction =
       Boolean(scoped.points) &&
@@ -841,7 +894,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       !hasTrigger(body) &&
       !hasRollTrigger(body);
     const onPoints = scoped.points ?? undefined;
-    const betText = scopedAction ? "" : split.rule ? split.bet : body;
+    const betText = scopedAction ? "" : split.rule ? split.bet : spokenBets;
     const workingComeout = has(body, /\bworking\b/) && has(body, /\bcome\s*out\b/);
     let madeBet = false;
     let madeRule = false;
@@ -977,7 +1030,19 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       }
     }
 
-    if (split.unsupported && split.rule && !scopedAction) {
+    if (pointDo && (hasTrigger(body) || scoped.points || scopedAction)) {
+      const when = scoped.points && !hasTrigger(body)
+        ? { kind: "pointOn" as const, onlyOnPoints: scoped.points ?? undefined }
+        : buildWhen(body, []);
+      if (scoped.points && when.kind !== "pointSet") when.onlyOnPoints = scoped.points;
+      rules.push({
+        id: rid(),
+        when,
+        action: pointDo,
+        note: raw.trim(),
+      });
+      madeRule = true;
+    } else if (split.unsupported && split.rule && !scopedAction) {
       unparsed.push(displayOf(split.rule, display));
     } else if (split.rule || scopedAction) {
       const ruleText = scopedAction ? body : split.rule ?? body;

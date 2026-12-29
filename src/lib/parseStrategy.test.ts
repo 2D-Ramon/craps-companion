@@ -399,6 +399,9 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /onPoints/);
   assert.match(src, /onlyOnPoints/);
   assert.match(src, /action\.dollars/);
+  assert.match(src, /pointOdds/);
+  assert.match(src, /betPoint/);
+  assert.match(src, /amountsByPair/);
 });
 
 test("point-conditional place instructions become onPoints bets, not extra numbers", () => {

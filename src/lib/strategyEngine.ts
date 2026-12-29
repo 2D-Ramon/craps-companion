@@ -34,8 +34,14 @@ import {
 import type { RollCall } from "./puck";
 import {
   actionBoxes as numberedActionBoxes,
+  cleanAmountsByPair,
   cleanPutUpBets,
   isNumberedTarget,
+  isPointDoKind,
+  lineSideOf,
+  oddsAdjustOf,
+  pairAmountsLabel,
+  pointBetKindOf,
   putUpBetsFromAction,
   putUpBetsLabel,
   putUpTargetOf,
@@ -111,7 +117,7 @@ function cleanStartBet(b: StartBet): StartBet {
   return next;
 }
 
-function cleanAction(raw: StrategyAction): StrategyAction {
+export function cleanAction(raw: StrategyAction): StrategyAction {
   const dollars =
     raw.kind === "putUp" && raw.dollars != null && Number(raw.dollars) > 0
       ? Math.round(Number(raw.dollars))
@@ -123,6 +129,38 @@ function cleanAction(raw: StrategyAction): StrategyAction {
     action.bets = cleanPutUpBets(raw.bets);
   } else {
     delete action.bets;
+  }
+  if (raw.kind === "pointOdds") {
+    const lineSide = lineSideOf(raw);
+    action.kind = "pointOdds";
+    action.lineSide = lineSide;
+    action.target = lineSide === "dontPass" ? "dont" : "pass";
+    action.amountsByPair = cleanAmountsByPair(raw.amountsByPair) ?? {};
+    action.oddsAdjust = oddsAdjustOf(raw);
+    delete action.pointBetKind;
+    delete action.number;
+    delete action.numbers;
+    delete action.units;
+    return action;
+  }
+  if (raw.kind === "betPoint") {
+    const pointBetKind = pointBetKindOf(raw);
+    action.kind = "betPoint";
+    action.pointBetKind = pointBetKind;
+    action.target = pointBetKind;
+    action.amountsByPair = cleanAmountsByPair(raw.amountsByPair) ?? {};
+    delete action.lineSide;
+    delete action.oddsAdjust;
+    delete action.number;
+    delete action.numbers;
+    delete action.units;
+    return action;
+  }
+  if (!isPointDoKind(raw.kind)) {
+    delete action.amountsByPair;
+    delete action.lineSide;
+    delete action.pointBetKind;
+    delete action.oddsAdjust;
   }
   return action;
 }
@@ -377,6 +415,20 @@ export function actionLabel(a: StrategyAction): string {
   if (a.kind === "off") return `Mark ${tgt} off`;
   if (a.kind === "working") return `Mark ${tgt} working`;
   if (a.kind === "reset") return "Reset to starting bets";
+  if (a.kind === "pointOdds") {
+    const pairs = pairAmountsLabel(a.amountsByPair);
+    const inside = pairs ? ` (${pairs})` : "";
+    const dont = lineSideOf(a) === "dontPass";
+    if (oddsAdjustOf(a) === "add") {
+      return dont ? `Add Don't pass odds on the point${inside}` : `Add odds on the point${inside}`;
+    }
+    return dont ? `Don't pass odds on the point${inside}` : `Odds on the point${inside}`;
+  }
+  if (a.kind === "betPoint") {
+    const pairs = pairAmountsLabel(a.amountsByPair);
+    const inside = pairs ? ` (${pairs})` : "";
+    return pointBetKindOf(a) === "buy" ? `Buy the point${inside}` : `Place the point${inside}`;
+  }
   return a.kind;
 }
 
@@ -830,6 +882,59 @@ function matchWhen(
   return false;
 }
 
+function pairAmountFor(action: StrategyAction, point: Box): number {
+  const amounts = cleanAmountsByPair(action.amountsByPair);
+  const named = amounts?.[oddsPairFor(point)];
+  return named && named > 0 ? named : 0;
+}
+
+/** Set or add Pass / Don't Pass odds for the current point pair. */
+function applyPointOdds(
+  a: StrategyAction,
+  bets: OpenBets,
+  table: TableRules,
+  puckOn: boolean,
+  point: Box | undefined,
+  cash?: number,
+) {
+  if (!puckOn || point == null) return;
+  const named = pairAmountFor(a, point);
+  if (!named) return;
+  const laying = lineSideOf(a) === "dontPass";
+  const flat = laying ? bets.dont || 0 : bets.pass || 0;
+  if (!(flat > 0)) return;
+  const cur = laying ? bets.dontOdds || 0 : bets.passOdds || 0;
+  const max = maxOddsAmount(flat, point, table, laying);
+  let want = oddsAdjustOf(a) === "add" ? cur + named : named;
+  want = Math.min(Math.max(0, Math.round(want)), max);
+  if (cash != null && want > cur) {
+    want = Math.min(want, cur + Math.max(0, Math.floor(cash)));
+  }
+  if (laying) bets.dontOdds = want;
+  else bets.passOdds = want;
+}
+
+/** Place or Buy the current point. Raises or creates; never lowers a larger bet. */
+function applyBetPoint(
+  a: StrategyAction,
+  bets: OpenBets,
+  table: TableRules,
+  puckOn: boolean,
+  point: Box | undefined,
+  cash?: number,
+) {
+  if (!puckOn || point == null) return;
+  const named = pairAmountFor(a, point);
+  if (!named) return;
+  const kind = pointBetKindOf(a);
+  const slot: Slot = { target: kind, box: point };
+  const cur = readSlot(bets, slot);
+  if (named <= cur) return;
+  let unit = named;
+  if (cash != null) unit = affordablePut(slot, cur, unit, table, cash);
+  if (unit > cur) writeSlot(bets, slot, unit);
+}
+
 function applyAction(
   a: StrategyAction,
   bets: OpenBets,
@@ -843,6 +948,14 @@ function applyAction(
   cash?: number,
 ) {
   if (a.kind === "sameBet" || a.kind === "off" || a.kind === "working") return;
+  if (a.kind === "pointOdds") {
+    applyPointOdds(a, bets, table, puckOn, point, cash);
+    return;
+  }
+  if (a.kind === "betPoint") {
+    applyBetPoint(a, bets, table, puckOn, point, cash);
+    return;
+  }
   if (a.kind === "reset") {
     const fresh = seedFromPlan(custom, table, puckOn, point);
     bets.pass = fresh.pass;
@@ -1166,6 +1279,8 @@ export const ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
   { id: "regress", label: "Regress to min" },
   { id: "takeDown", label: "Take down" },
   { id: "putUp", label: "Put up" },
+  { id: "pointOdds", label: "Odds on the point" },
+  { id: "betPoint", label: "Bet the point number" },
   { id: "reset", label: "Reset to starting bets" },
 ];
 

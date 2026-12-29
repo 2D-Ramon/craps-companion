@@ -176,7 +176,18 @@ export type ActionKind =
   | "putUp"
   | "off"
   | "working"
-  | "reset";
+  | "reset"
+  | "pointOdds"
+  | "betPoint";
+
+/** Pass Line or Don't Pass for Odds on the point. */
+export type LineSide = "pass" | "dontPass";
+
+/** Place or Buy for Bet the point number. */
+export type PointBetKind = "place" | "buy";
+
+/** Set odds to the pair amount, or add that amount to odds already up. */
+export type OddsAdjust = "set" | "add";
 
 /**
  * One bet inside a multi-bet Put up rule.
@@ -205,6 +216,17 @@ export type StrategyAction = {
    * and the parser. An empty array means the rule has no bets yet.
    */
   bets?: PutUpBetSpec[];
+  /**
+   * Pair amounts for Odds on the point and Bet the point number.
+   * A missing or 0 pair means that point pair does nothing.
+   */
+  amountsByPair?: OddsByPoint;
+  /** Which line Odds on the point backs. Missing means Pass line. */
+  lineSide?: LineSide;
+  /** Place or Buy for Bet the point number. Missing means Place. */
+  pointBetKind?: PointBetKind;
+  /** Set to or add for Odds on the point. Missing means set to. */
+  oddsAdjust?: OddsAdjust;
 };
 
 export type StrategyRule = {

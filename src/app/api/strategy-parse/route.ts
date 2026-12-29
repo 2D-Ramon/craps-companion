@@ -5,7 +5,15 @@ import {
   parseInstructions,
 } from "@/lib/parseStrategy";
 import { cleanPutUpBets, withRuleActions } from "@/lib/ruleActions";
-import { cleanHitsCountOnly, cleanHitsMode, cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
+import {
+  cleanAction,
+  cleanHitsCountOnly,
+  cleanHitsMode,
+  cleanOddsByPoint,
+  cleanOnPoints,
+  rid,
+  startBet,
+} from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -37,12 +45,14 @@ when.number: the first of those, or the roll total for "if 11 rolls"
 when.hits: N for hitsCount. "twice" and "the second hit" are 2. "three hits" is 3.
 when.hitsMode: total | each. "a total of 4 times", "4 hits total", and "4 total hits" are total. "each", "apiece", and "separately" are each. Omit hitsMode when they did not say.
 when.hitsCountOnly: bet | any. "on numbers I have bets on" and "only my bets" are bet. "any of" and "whether or not I have a bet" are any. Omit when they did not say. Missing acts as bet.
-action.kind: press | powerPress | regress | decrease | takeDown | putUp | reset
+action.kind: press | powerPress | regress | decrease | takeDown | putUp | pointOdds | betPoint | reset
 Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
 action.target: pass | dont | field | place | buy | lay | come | hard | this | all
 Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
 action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
+pointOdds: "odds on the point" or "odds behind the point". amountsByPair uses keys "4/10", "5/9", "6/8". lineSide is pass or dontPass. oddsAdjust is set or add. Missing oddsAdjust means set to. A missing or 0 pair does nothing on those points.
+betPoint: "place the point" or "buy the point". pointBetKind is place or buy. amountsByPair uses the same pair keys. Never turn the current point into a numbered Place or Buy bet.
 If there is no single number, set target to field, pass, dont, come, all, or this so it matches a real choice.
 
 Iron Cross = place 5,6,8 + field on point.
@@ -111,6 +121,10 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
         ...rule.action,
         dollars: rule.action.dollars ?? match.action.dollars,
         bets: rule.action.bets ?? match.action.bets,
+        amountsByPair: rule.action.amountsByPair ?? match.action.amountsByPair,
+        lineSide: rule.action.lineSide ?? match.action.lineSide,
+        pointBetKind: rule.action.pointBetKind ?? match.action.pointBetKind,
+        oddsAdjust: rule.action.oddsAdjust ?? match.action.oddsAdjust,
       },
     };
     if (rule.actions?.length) return withRuleActions(next, rule.actions);
@@ -121,7 +135,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
 
 function hydrateAction(raw: unknown): StrategyRule["action"] {
   const action = (raw ?? {}) as Record<string, unknown>;
-  return {
+  return cleanAction({
     kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
     target: (action.target as StrategyRule["action"]["target"]) || "place",
     number: action.number != null ? (Number(action.number) as Box) : undefined,
@@ -139,7 +153,13 @@ function hydrateAction(raw: unknown): StrategyRule["action"] {
       (action.kind as StrategyRule["action"]["kind"]) === "putUp" && Array.isArray(action.bets)
         ? cleanPutUpBets(action.bets)
         : undefined,
-  };
+    amountsByPair:
+      action.amountsByPair != null ? (action.amountsByPair as StrategyRule["action"]["amountsByPair"]) : undefined,
+    lineSide: action.lineSide === "dontPass" || action.lineSide === "pass" ? action.lineSide : undefined,
+    pointBetKind:
+      action.pointBetKind === "buy" || action.pointBetKind === "place" ? action.pointBetKind : undefined,
+    oddsAdjust: action.oddsAdjust === "add" || action.oddsAdjust === "set" ? action.oddsAdjust : undefined,
+  });
 }
 
 function hydrateRules(raw: unknown): StrategyRule[] {

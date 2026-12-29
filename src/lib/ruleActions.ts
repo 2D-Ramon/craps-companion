@@ -2,6 +2,11 @@ import type {
   ActionKind,
   BetKind,
   Box,
+  LineSide,
+  OddsByPoint,
+  OddsPair,
+  OddsAdjust,
+  PointBetKind,
   PutUpBetSpec,
   StrategyAction,
   StrategyRule,
@@ -24,6 +29,11 @@ export const EMPTY_PUT_UP_SAVE_ERROR = "Add at least one bet to every Put up rul
 export const EMPTY_NUMBERS_WARNING = "Pick at least one number";
 export const EMPTY_NUMBERS_SAVE_ERROR =
   "Pick at least one number for every numbered bet target.";
+export const EMPTY_PAIR_AMOUNTS_WARNING = "Enter at least one amount for 4/10, 5/9, or 6/8";
+export const EMPTY_PAIR_AMOUNTS_SAVE_ERROR =
+  "Enter at least one amount on every Odds on the point or Bet the point number rule.";
+
+export const ODDS_PAIR_KEYS: OddsPair[] = ["4/10", "5/9", "6/8"];
 
 const BET_KINDS: BetKind[] = ["pass", "dont", "field", "place", "buy", "lay", "come", "hard"];
 
@@ -67,6 +77,75 @@ function cleanDollars(raw: unknown): number | undefined {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return undefined;
   return Math.round(n);
+}
+
+export function isPointDoKind(kind: ActionKind | undefined): kind is "pointOdds" | "betPoint" {
+  return kind === "pointOdds" || kind === "betPoint";
+}
+
+export function lineSideOf(action: Pick<StrategyAction, "lineSide" | "target">): LineSide {
+  if (action.lineSide === "dontPass" || action.target === "dont") return "dontPass";
+  return "pass";
+}
+
+export function pointBetKindOf(action: Pick<StrategyAction, "pointBetKind" | "target">): PointBetKind {
+  if (action.pointBetKind === "buy" || action.target === "buy") return "buy";
+  return "place";
+}
+
+export function oddsAdjustOf(action: Pick<StrategyAction, "oddsAdjust">): OddsAdjust {
+  return action.oddsAdjust === "add" ? "add" : "set";
+}
+
+/** Keep only real pair amounts. Missing or 0 stays empty so that pair does nothing. */
+export function cleanAmountsByPair(raw: unknown): OddsByPoint | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = raw as Record<string, unknown>;
+  const next: OddsByPoint = {};
+  for (const key of ODDS_PAIR_KEYS) {
+    const n = Number(src[key]);
+    if (Number.isFinite(n) && n > 0) next[key] = Math.round(n);
+  }
+  return next;
+}
+
+export function pairAmountsMissing(action: StrategyAction): boolean {
+  if (!isPointDoKind(action.kind)) return false;
+  const amounts = cleanAmountsByPair(action.amountsByPair);
+  return !amounts || ODDS_PAIR_KEYS.every((key) => !(amounts[key] && amounts[key]! > 0));
+}
+
+export function pairAmountsLabel(amounts: OddsByPoint | undefined): string {
+  const clean = cleanAmountsByPair(amounts) ?? {};
+  return ODDS_PAIR_KEYS.filter((key) => (clean[key] ?? 0) > 0)
+    .map((key) => `${key} $${clean[key]}`)
+    .join(", ");
+}
+
+export function defaultPointOddsAction(
+  extra: Partial<StrategyAction> = {},
+): StrategyAction {
+  const lineSide = extra.lineSide === "dontPass" ? "dontPass" : "pass";
+  const action: StrategyAction = {
+    kind: "pointOdds",
+    target: lineSide === "dontPass" ? "dont" : "pass",
+    lineSide,
+    amountsByPair: cleanAmountsByPair(extra.amountsByPair) ?? {},
+    oddsAdjust: extra.oddsAdjust === "add" ? "add" : "set",
+  };
+  return action;
+}
+
+export function defaultBetPointAction(
+  extra: Partial<StrategyAction> = {},
+): StrategyAction {
+  const pointBetKind = extra.pointBetKind === "buy" ? "buy" : "place";
+  return {
+    kind: "betPoint",
+    target: pointBetKind,
+    pointBetKind,
+    amountsByPair: cleanAmountsByPair(extra.amountsByPair) ?? {},
+  };
 }
 
 function slotKey(target: string, number?: Box): string {
@@ -251,7 +330,7 @@ export function putUpMissingBets(action: StrategyAction): boolean {
 }
 
 export function numberedTargetMissingNumbers(action: StrategyAction): boolean {
-  if (action.kind === "reset" || action.kind === "putUp") return false;
+  if (action.kind === "reset" || action.kind === "putUp" || isPointDoKind(action.kind)) return false;
   if (!isNumberedTarget(action.target)) return false;
   return actionBoxes(action).length === 0;
 }
@@ -277,6 +356,7 @@ export function withRuleActions(rule: StrategyRule, actions: StrategyAction[]): 
 export function actionDoProblem(action: StrategyAction): string | null {
   if (putUpMissingBets(action)) return EMPTY_PUT_UP_WARNING;
   if (numberedTargetMissingNumbers(action)) return EMPTY_NUMBERS_WARNING;
+  if (pairAmountsMissing(action)) return EMPTY_PAIR_AMOUNTS_WARNING;
   return null;
 }
 
@@ -295,10 +375,38 @@ export function rulesSaveError(rules: StrategyRule[]): string | null {
   if (rules.some((rule) => ruleActions(rule).some((action) => numberedTargetMissingNumbers(action)))) {
     return EMPTY_NUMBERS_SAVE_ERROR;
   }
+  if (rules.some((rule) => ruleActions(rule).some((action) => pairAmountsMissing(action)))) {
+    return EMPTY_PAIR_AMOUNTS_SAVE_ERROR;
+  }
   return null;
 }
 
 export function switchActionKind(action: StrategyAction, kind: ActionKind): StrategyAction {
+  if (kind === "pointOdds") {
+    return defaultPointOddsAction({
+      lineSide: action.lineSide ?? (action.target === "dont" ? "dontPass" : "pass"),
+      amountsByPair: action.amountsByPair,
+      oddsAdjust: action.oddsAdjust,
+    });
+  }
+  if (kind === "betPoint") {
+    return defaultBetPointAction({
+      pointBetKind: action.pointBetKind ?? (action.target === "buy" ? "buy" : "place"),
+      amountsByPair: action.amountsByPair,
+    });
+  }
+  if (isPointDoKind(action.kind)) {
+    if (kind === "putUp") {
+      return actionFromPutUpBets([], action.kind === "betPoint" ? pointBetKindOf(action) : "place");
+    }
+    const target =
+      action.kind === "pointOdds"
+        ? lineSideOf(action) === "dontPass"
+          ? "dont"
+          : "pass"
+        : pointBetKindOf(action);
+    return { kind, target };
+  }
   if (kind === "putUp") {
     if (action.kind === "putUp") return actionFromPutUpBets(putUpBetsFromAction(action), action.target);
     const seeded = putUpBetsFromAction({ ...action, kind: "putUp", bets: undefined });

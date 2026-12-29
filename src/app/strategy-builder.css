@@ -10,9 +10,22 @@
 .sb-types,
 .sb-hits-mode,
 .sb-hits-modes,
-.sb-do {
+.sb-do,
+.sb-pair-grid {
   min-width: 0;
   max-width: 100%;
+}
+
+.sb-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.sb-pair-grid input {
+  min-height: 44px;
+  height: 44px;
 }
 
 .sb-do {
