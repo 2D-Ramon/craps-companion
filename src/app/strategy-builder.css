@@ -8,6 +8,8 @@
 .sb-bet,
 .sb-chips,
 .sb-types,
+.sb-hits-mode,
+.sb-hits-modes,
 .sb-do {
   min-width: 0;
   max-width: 100%;
@@ -225,6 +227,33 @@
   letter-spacing: 0.02em;
 }
 
+.sb-hits-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sb-hits-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.sb-hits-modes .sb-type {
+  white-space: normal;
+  line-height: 1.15;
+  min-height: 44px;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+
+.sb-rule-select {
+  min-height: 44px;
+  padding-right: 1.75rem;
+  letter-spacing: normal;
+  text-overflow: clip;
+}
+
 .sb-bet {
   border-radius: 0.65rem;
   border: 1px solid color-mix(in srgb, var(--gold) 16%, transparent);
@@ -335,7 +364,8 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-type {
   letter-spacing: 0.03em !important;
 }
 
-html.dir-A .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
+html.dir-A .felt-bg:not(.shell-practice) .sb-types-do .sb-type,
+html.dir-A .felt-bg:not(.shell-practice) .sb-hits-modes .sb-type {
   font-size: 0.68rem !important;
   letter-spacing: 0.02em !important;
   white-space: normal !important;
@@ -376,10 +406,17 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-type {
   letter-spacing: 0.02em !important;
 }
 
-html.dir-C .felt-bg:not(.shell-practice) .sb-types-do .sb-type {
+html.dir-C .felt-bg:not(.shell-practice) .sb-types-do .sb-type,
+html.dir-C .felt-bg:not(.shell-practice) .sb-hits-modes .sb-type {
   font-size: 0.64rem !important;
   letter-spacing: 0.02em !important;
   white-space: normal !important;
+}
+
+html.dir-C .felt-bg:not(.shell-practice) select.sb-rule-select {
+  letter-spacing: 0 !important;
+  font-size: 0.78rem !important;
+  padding-right: 1.75rem !important;
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn,

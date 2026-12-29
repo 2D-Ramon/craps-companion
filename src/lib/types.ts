@@ -12,6 +12,18 @@ export type Roll = {
 
 export type Puck = { on: false } | { on: true; point: Box };
 
+/** Per-rule progress for total/each hitsCount. Box keys stay the live hit map. */
+export type RuleHitProgress = {
+  /** Shared hits already spent by a total-mode rule. */
+  total?: number;
+  /** Per-number hits already spent by an each-mode rule. */
+  each?: Partial<Record<number, number>>;
+};
+
+export type SessionHitCounts = Partial<Record<Box, number>> & {
+  byRule?: Record<string, RuleHitProgress>;
+};
+
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
 
 export type Goal = {
@@ -117,12 +129,21 @@ export type WhenKind =
   | "hitsCount"
   | "roll";
 
+/** How a hitsCount rule counts. Missing keeps the saved shared-count behavior. */
+export type HitsMode = "total" | "each";
+
 export type StrategyWhen = {
   kind: WhenKind;
   number?: number;
   /** Totals 2–12. Used when more than one number should trigger the rule. */
   numbers?: number[];
   hits?: number;
+  /**
+   * `total` fires when any mix of the picked numbers reaches `hits`, then resets.
+   * `each` fires when one picked number reaches `hits` on its own, then resets.
+   * Missing keeps the older shared-count rule, including re-firing after N.
+   */
+  hitsMode?: HitsMode;
   /**
    * Only fire while the puck is on one of these points.
    * Empty or missing means any point. pointSet already names the point, so this stays off there.
@@ -249,7 +270,7 @@ export type Session = {
   lastShooterPnl?: number;
   bankroll: number;
   bets: OpenBets;
-  hitCounts?: Partial<Record<Box, number>>;
+  hitCounts?: SessionHitCounts;
   goalHitAt: number | null;
   lossHitAt: number | null;
   notes: string;

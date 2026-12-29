@@ -5,11 +5,14 @@ import type {
   Box,
   CustomStrategy,
   HardWay,
+  HitsMode,
   OddsByPoint,
   OddsPair,
   OpenBets,
   Puck,
   Roll,
+  RuleHitProgress,
+  SessionHitCounts,
   StartBet,
   PutUpBetSpec,
   StrategyAction,
@@ -121,11 +124,18 @@ function cleanAction(raw: StrategyAction): StrategyAction {
   return action;
 }
 
+export function cleanHitsMode(raw: unknown): HitsMode | undefined {
+  return raw === "total" || raw === "each" ? raw : undefined;
+}
+
 function cleanRule(r: StrategyRule): StrategyRule {
   const onlyOnPoints = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
+  const hitsMode = r.when.kind === "hitsCount" ? cleanHitsMode(r.when.hitsMode) : undefined;
   const when = { ...r.when };
   if (onlyOnPoints) when.onlyOnPoints = onlyOnPoints;
   else delete when.onlyOnPoints;
+  if (hitsMode) when.hitsMode = hitsMode;
+  else delete when.hitsMode;
   const source = Array.isArray(r.actions) && r.actions.length ? r.actions : r.action ? [r.action] : [];
   const actions = source.map(cleanAction);
   const fallback = actions[0] ?? cleanAction(r.action);
@@ -265,10 +275,34 @@ export function whenLabel(w: StrategyWhen): string {
   if (w.kind === "hitsCount") {
     const hits = w.hits ?? 2;
     const times = hits === 1 ? "once" : hits === 2 ? "twice" : hits === 3 ? "three times" : `${hits} times`;
+    if (w.hitsMode === "total") {
+      const list = nums.length ? nums.join(", ") : "";
+      return list ? `If any of ${list} hits ${times} total` : `If a number hits ${times} total`;
+    }
+    if (w.hitsMode === "each") {
+      return ntxt ? `If ${ntxt} hits ${times} (each)` : `If a number hits ${times} (each)`;
+    }
     return ntxt ? `If ${ntxt} hits ${times}` : `If a number hits ${times}`;
   }
   if (w.kind === "roll") return ntxt ? `If ${ntxt} rolls` : "If the roll is";
   return "When";
+}
+
+/** One-line helper under the total / each buttons. */
+export function hitsModeHelper(w: StrategyWhen): string {
+  const nums = whenNumbers(w);
+  const n = w.hits ?? 2;
+  const list = nums.length ? nums.join(", ") : "the selected numbers";
+  if (w.hitsMode === "each") {
+    return nums.length === 1
+      ? `Fires when ${nums[0]} hits ${n} times by itself`
+      : `Fires when one number hits ${n} times by itself`;
+  }
+  if (w.hitsMode === "total" || !w.hitsMode) {
+    const mix = `Any mix of ${list} counts toward ${n} total hits`;
+    return w.hitsMode === "total" ? mix : `${mix}. Saved rules keep firing after that until you pick a mode.`;
+  }
+  return `Any mix of ${list} counts toward ${n} total hits`;
 }
 
 /** The bet named in a rule, in the same words as the editor's Target list. */
@@ -642,14 +676,51 @@ function comeoutBetWasWorking(w: StrategyWhen, action: StrategyAction, roll: Rol
   return check.some((n) => numberWasUp(before, n));
 }
 
+function sharedHits(nums: number[], hits: SessionHitCounts): number {
+  return nums.reduce((sum, n) => sum + (hits[n as Box] ?? 0), 0);
+}
+
+function cloneHitMap(hits: SessionHitCounts): SessionHitCounts {
+  const next: SessionHitCounts = { ...hits };
+  if (!hits.byRule) {
+    delete next.byRule;
+    return next;
+  }
+  const byRule: Record<string, RuleHitProgress> = {};
+  for (const [id, tally] of Object.entries(hits.byRule)) {
+    byRule[id] = {
+      total: tally.total,
+      each: tally.each ? { ...tally.each } : undefined,
+    };
+  }
+  next.byRule = byRule;
+  return next;
+}
+
+function resetRuleHits(hits: SessionHitCounts, rule: StrategyRule) {
+  const mode = rule.when.hitsMode;
+  if (rule.when.kind !== "hitsCount" || (mode !== "total" && mode !== "each")) return;
+  const nums = whenNumbers(rule.when);
+  const byRule = { ...(hits.byRule ?? {}) };
+  if (mode === "total") {
+    byRule[rule.id] = { total: sharedHits(nums, hits) };
+  } else {
+    const each: Partial<Record<number, number>> = {};
+    for (const n of nums) each[n] = hits[n as Box] ?? 0;
+    byRule[rule.id] = { each };
+  }
+  hits.byRule = byRule;
+}
+
 function matchWhen(
   w: StrategyWhen,
   action: StrategyAction,
   puckBefore: Puck,
   call: RollCall,
   roll: Roll,
-  hits: Partial<Record<Box, number>>,
+  hits: SessionHitCounts,
   before: OpenBets,
+  ruleId: string,
 ): boolean {
   if (w.kind === "comeout") return !puckBefore.on;
   if (w.kind === "pointOn") {
@@ -675,8 +746,17 @@ function matchWhen(
     const nums = whenNumbers(w);
     if (!nums.length) return false;
     if (!nums.includes(roll.total)) return false;
-    const totalHits = nums.reduce((sum, n) => sum + (hits[n as Box] ?? 0), 0);
-    return totalHits >= (w.hits ?? 2);
+    const need = w.hits ?? 2;
+    if (w.hitsMode === "total") {
+      const spent = hits.byRule?.[ruleId]?.total ?? 0;
+      return sharedHits(nums, hits) - spent >= need;
+    }
+    if (w.hitsMode === "each") {
+      const spent = hits.byRule?.[ruleId]?.each?.[roll.total] ?? 0;
+      return (hits[roll.total as Box] ?? 0) - spent >= need;
+    }
+    const totalHits = sharedHits(nums, hits);
+    return totalHits >= need;
   }
   return false;
 }
@@ -781,7 +861,7 @@ function applyAction(
   }
 }
 
-export type HitMap = Partial<Record<Box, number>>;
+export type HitMap = SessionHitCounts;
 
 function planBets(m: CustomStrategy): StartBet[] {
   return [...m.comeout, ...m.point];
@@ -899,7 +979,7 @@ export function afterRoll(
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
-  const nextHits: HitMap = { ...hits };
+  const nextHits: HitMap = cloneHitMap(hits);
   const box = roll.total as Box;
   const isBox = BOXES.includes(box);
 
@@ -942,7 +1022,7 @@ export function afterRoll(
   }
 
   for (const rule of m.rules) {
-    if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList)) continue;
+    if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList, rule.id)) continue;
     if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
     const workingAtStart = workingAmount(next);
     let cashNow = left;
@@ -963,6 +1043,7 @@ export function afterRoll(
         cashNow = Math.max(0, left - (workingAmount(next) - workingAtStart));
       }
     }
+    resetRuleHits(nextHits, rule);
   }
 
   if (call.sevenOut) {

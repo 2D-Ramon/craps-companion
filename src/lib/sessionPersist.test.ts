@@ -602,3 +602,60 @@ test("multi-Do actions survive edit in place and a reload", () => {
   assert.equal(loaded.customStrategies[0]?.rules[0]?.actions?.[1]?.dollars, 12);
   assert.equal(loaded.customStrategies[0]?.rules[0]?.action.kind, "takeDown");
 });
+
+test("hitsMode survives save, edit, and reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Total of any",
+      instructions: [],
+      comeout: [],
+      point: [],
+      rules: [
+        {
+          id: "r-hits",
+          when: {
+            kind: "hitsCount",
+            numbers: [2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
+            hits: 4,
+            hitsMode: "total",
+          },
+          action: { kind: "press", target: "place", number: 6 },
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    61,
+    "custom-hits-mode-save",
+  );
+  assert.equal(saved.saved.rules[0]?.when.hitsMode, "total");
+
+  const updated = writeCustom(
+    saved.customs,
+    {
+      name: "Each number",
+      instructions: [],
+      comeout: [],
+      point: [],
+      rules: [
+        {
+          ...saved.saved.rules[0]!,
+          when: { ...saved.saved.rules[0]!.when, hitsMode: "each" },
+        },
+      ],
+    },
+    "custom-hits-mode-save",
+  );
+  assert.equal(updated.saved.rules[0]?.when.hitsMode, "each");
+
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [],
+    activeId: null,
+    customStrategies: updated.customs,
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.when.hitsMode, "each");
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.when.hits, 4);
+});

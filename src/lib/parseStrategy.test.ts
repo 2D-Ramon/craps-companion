@@ -731,6 +731,34 @@ test("trailing point conditions joined by comma or and keep each bet's own point
   assert.equal(leading.unparsed.length, 0);
 });
 
+test("total and each hit phrasing set hitsMode", () => {
+  const totalTimes = parseStrategyText("Place 6 and 8, if they hit a total of 4 times press both");
+  assert.equal(totalTimes.rules[0]?.when.kind, "hitsCount");
+  assert.equal(totalTimes.rules[0]?.when.hits, 4);
+  assert.equal(totalTimes.rules[0]?.when.hitsMode, "total");
+  assert.deepEqual(totalTimes.rules[0]?.when.numbers, [6, 8]);
+
+  const hitsTotal = parseStrategyText("Place 6 and 8, after 4 hits total press both");
+  assert.equal(hitsTotal.rules[0]?.when.kind, "hitsCount");
+  assert.equal(hitsTotal.rules[0]?.when.hits, 4);
+  assert.equal(hitsTotal.rules[0]?.when.hitsMode, "total");
+
+  const totalHits = parseStrategyText("Place 6 and 8, after 4 total hits press both");
+  assert.equal(totalHits.rules[0]?.when.hits, 4);
+  assert.equal(totalHits.rules[0]?.when.hitsMode, "total");
+
+  const each = parseStrategyText("Place 6 and 8, if 6 or 8 hits 4 times each press both");
+  assert.equal(each.rules[0]?.when.kind, "hitsCount");
+  assert.equal(each.rules[0]?.when.hits, 4);
+  assert.equal(each.rules[0]?.when.hitsMode, "each");
+  assert.deepEqual(each.rules[0]?.when.numbers, [6, 8]);
+
+  const legacy = parseStrategyText("Place 6 and 8, press both after two hits");
+  assert.equal(legacy.rules[0]?.when.kind, "hitsCount");
+  assert.equal(legacy.rules[0]?.when.hits, 2);
+  assert.equal(legacy.rules[0]?.when.hitsMode, undefined);
+});
+
 test("a hits-count rule with no named hit numbers is left unparsed", () => {
   const p = parseStrategyText("After 2 hits while point is 4 or 10, put up $5 hard 6");
   assert.equal(

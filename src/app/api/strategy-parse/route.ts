@@ -5,7 +5,7 @@ import {
   parseInstructions,
 } from "@/lib/parseStrategy";
 import { cleanPutUpBets, withRuleActions } from "@/lib/ruleActions";
-import { cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
+import { cleanHitsMode, cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -35,6 +35,7 @@ when.kind: comeout | pointOn | pointSet | pointMade | sevenOut | hit | hitsCount
 when.numbers: every number the rule covers (both, either, and, inside). Do not keep only the first.
 when.number: the first of those, or the roll total for "if 11 rolls"
 when.hits: N for hitsCount. "twice" and "the second hit" are 2. "three hits" is 3.
+when.hitsMode: total | each. "a total of 4 times", "4 hits total", and "4 total hits" are total. "each", "apiece", and "separately" are each. Omit hitsMode when they did not say.
 action.kind: press | powerPress | regress | decrease | takeDown | putUp | reset
 Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
 action.target: pass | dont | field | place | buy | lay | come | hard | this | all
@@ -102,6 +103,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
       when: {
         ...rule.when,
         onlyOnPoints: rule.when.onlyOnPoints ?? match.when.onlyOnPoints,
+        hitsMode: rule.when.hitsMode ?? match.when.hitsMode,
       },
       action: {
         ...rule.action,
@@ -155,6 +157,7 @@ function hydrateRules(raw: unknown): StrategyRule[] {
             ? [Number(when.number)]
             : undefined,
         hits: when.hits != null ? Number(when.hits) : undefined,
+        ...(cleanHitsMode(when.hitsMode) ? { hitsMode: cleanHitsMode(when.hitsMode) } : {}),
         onlyOnPoints:
           (when.kind as StrategyRule["when"]["kind"]) === "pointSet"
             ? undefined
