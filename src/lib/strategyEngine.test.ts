@@ -1657,32 +1657,83 @@ test("prop rolls do not change other hit triggers, targets, or the box hit map",
   assert.equal(sixHit.bets.place[6], 24);
   assert.equal(sixHit.hits[6], 1);
 
-  const idleNine = plan({
-    id: "custom-idle-nine",
-    name: "Idle nine",
+  const comeoutNine = play(hitRule, [roll(9)]);
+  assert.equal(comeoutNine.puck.on && comeoutNine.puck.point, 9);
+  assert.equal(comeoutNine.bets.place[6], 12);
+});
+
+function idleNinePlan(id: string, hitsMode?: "total"): CustomStrategy {
+  return plan({
+    id,
+    name: id,
     comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
     point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
     rules: [
       {
         id: "count-nine",
-        when: { kind: "hitsCount", numbers: [6, 9], hits: 2, hitsMode: "total" },
+        when: {
+          kind: "hitsCount",
+          numbers: [6, 9],
+          hits: 2,
+          ...(hitsMode ? { hitsMode } : {}),
+        },
         action: { kind: "press", target: "place", number: 6 },
         note: "",
       },
     ],
   });
-  const nineNoBet = play(idleNine, [roll(5), roll(9)]);
-  assert.equal(nineNoBet.hits[9], undefined);
-  assert.equal(nineNoBet.hits.pointHits?.[9], 1);
-  assert.equal(nineNoBet.bets.place[6], 12);
+}
 
-  const nineThenSix = play(idleNine, [roll(5), roll(9), roll(6)]);
-  assert.equal(nineThenSix.hits[9], undefined);
-  assert.equal(nineThenSix.hits[6], 1);
-  assert.equal(nineThenSix.bets.place[6], 24);
+function assertNoNineBet(bets: { place: Partial<Record<number, number>>; buy?: Partial<Record<number, number>>; lay?: Partial<Record<number, number>> }) {
+  assert.equal(bets.place[9] ?? 0, 0);
+  assert.equal(bets.buy?.[9] ?? 0, 0);
+  assert.equal(bets.lay?.[9] ?? 0, 0);
+}
 
-  const comeoutNine = play(idleNine, [roll(9)]);
-  assert.equal(comeoutNine.puck.on && comeoutNine.puck.point, 9);
-  assert.equal(comeoutNine.hits.pointHits?.[9], undefined);
-  assert.equal(comeoutNine.bets.place[6], 12);
+test("a picked 9 with no bet on the 9 adds to the total", () => {
+  const custom = idleNinePlan("custom-idle-nine-total", "total");
+  const started = play(custom, [roll(5)]);
+  assert.equal(started.puck.on && started.puck.point, 5);
+  assertNoNineBet(started.bets);
+  assert.equal(started.bets.place[6], 12);
+
+  const oneNine = play(custom, [roll(5), roll(9)]);
+  assertNoNineBet(oneNine.bets);
+  assert.equal(oneNine.hits[9], undefined);
+  assert.equal(oneNine.hits.pointHits?.[9], 1);
+  assert.equal(oneNine.bets.place[6], 12);
+
+  const twoNines = play(custom, [roll(5), roll(9), roll(9)]);
+  assertNoNineBet(twoNines.bets);
+  assert.equal(twoNines.hits[9], undefined);
+  assert.equal(twoNines.hits.pointHits?.[9], 2);
+  assert.equal(twoNines.bets.place[6], 24);
+
+  const thirdNine = play(custom, [roll(5), roll(9), roll(9), roll(9)]);
+  assert.equal(thirdNine.hits[9], undefined);
+  assert.equal(thirdNine.bets.place[6], 24);
+});
+
+test("a legacy hitsCount rule counts a picked 9 with no bet on the 9", () => {
+  const custom = idleNinePlan("custom-idle-nine-legacy");
+  assert.equal(custom.rules[0]?.when.hitsMode, undefined);
+
+  const started = play(custom, [roll(5)]);
+  assertNoNineBet(started.bets);
+
+  const oneNine = play(custom, [roll(5), roll(9)]);
+  assertNoNineBet(oneNine.bets);
+  assert.equal(oneNine.hits[9], undefined);
+  assert.equal(oneNine.hits.pointHits?.[9], 1);
+  assert.equal(oneNine.bets.place[6], 12);
+
+  const twoNines = play(custom, [roll(5), roll(9), roll(9)]);
+  assertNoNineBet(twoNines.bets);
+  assert.equal(twoNines.hits[9], undefined);
+  assert.equal(twoNines.hits.pointHits?.[9], 2);
+  assert.equal(twoNines.bets.place[6], 24);
+
+  const thirdNine = play(custom, [roll(5), roll(9), roll(9), roll(9)]);
+  assert.equal(thirdNine.hits[9], undefined);
+  assert.equal(thirdNine.bets.place[6], 36);
 });
