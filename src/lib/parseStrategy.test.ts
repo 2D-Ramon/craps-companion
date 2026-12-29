@@ -402,6 +402,9 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /pointOdds/);
   assert.match(src, /betPoint/);
   assert.match(src, /amountsByPair/);
+  assert.match(src, /4-10/);
+  assert.match(src, /lay \$40 odds/);
+  assert.match(src, /place the point \$10 on 4 and 10/);
 });
 
 test("point-conditional place instructions become onPoints bets, not extra numbers", () => {
@@ -778,6 +781,52 @@ test("total and each hit phrasing set hitsMode", () => {
   assert.equal(legacy.rules[0]?.when.kind, "hitsCount");
   assert.equal(legacy.rules[0]?.when.hits, 2);
   assert.equal(legacy.rules[0]?.when.hitsMode, undefined);
+});
+
+test("per-pair point odds keep every named pair and do not add a come-out Pass", () => {
+  const p = parseStrategyText("put $30 odds on 4 and 10 and $15 on 5 and 9 behind the point");
+  assert.equal(p.rules[0]?.action.kind, "pointOdds");
+  assert.equal(p.rules[0]?.action.lineSide, "pass");
+  assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 30, "5/9": 15 });
+  assert.equal(p.rules[0]?.action.amountsByPair?.["6/8"], undefined);
+  assert.equal(p.comeout.length, 0);
+  assert.equal(p.comeout.some((b) => b.kind === "pass"), false);
+  assert.equal(p.pass, false);
+
+  const slash = parseStrategyText("When the point is set, put $25 odds on 6/8 and $10 on 4-10 behind the point");
+  assert.deepEqual(slash.rules[0]?.action.amountsByPair, { "4/10": 10, "6/8": 25 });
+  assert.equal(slash.comeout.some((b) => b.kind === "pass"), false);
+
+  const reverse = parseStrategyText("When the point is on, put $12 odds on 8 and 6, $18 on 9 and 5, and $22 on 10 and 4 behind the point");
+  assert.deepEqual(reverse.rules[0]?.action.amountsByPair, { "4/10": 22, "5/9": 18, "6/8": 12 });
+  assert.equal(reverse.comeout.length, 0);
+});
+
+test("lay odds on named pairs become Don't Pass point odds", () => {
+  const p = parseStrategyText("lay $40 odds on 4 and 10 and $30 on 6 and 8");
+  assert.equal(p.rules[0]?.action.kind, "pointOdds");
+  assert.equal(p.rules[0]?.action.lineSide, "dontPass");
+  assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 40, "6/8": 30 });
+  assert.equal(p.comeout.some((b) => b.kind === "pass" || b.kind === "dont"), false);
+  assert.equal(p.point.some((b) => b.kind === "lay"), false);
+});
+
+test("place the point and buy the point keep per-pair amounts", () => {
+  const place = parseStrategyText("When the point is set, place the point $10 on 4 and 10, $12 on 6 and 8");
+  assert.equal(place.rules[0]?.action.kind, "betPoint");
+  assert.equal(place.rules[0]?.action.pointBetKind, "place");
+  assert.deepEqual(place.rules[0]?.action.amountsByPair, { "4/10": 10, "6/8": 12 });
+  assert.equal(place.rules[0]?.action.amountsByPair?.["5/9"], undefined);
+  assert.equal(place.point.some((b) => b.kind === "place"), false);
+
+  const buy = parseStrategyText("When the point is set, buy the point $20 on 4/10, $15 on 5-9");
+  assert.equal(buy.rules[0]?.action.kind, "betPoint");
+  assert.equal(buy.rules[0]?.action.pointBetKind, "buy");
+  assert.deepEqual(buy.rules[0]?.action.amountsByPair, { "4/10": 20, "5/9": 15 });
+  assert.equal(buy.point.some((b) => b.kind === "buy"), false);
+
+  const flat = parseStrategyText("When the point is set, place the point $12");
+  assert.deepEqual(flat.rules[0]?.action.amountsByPair, { "4/10": 12, "5/9": 12, "6/8": 12 });
 });
 
 test("a hits-count rule with no named hit numbers is left unparsed", () => {
