@@ -89,6 +89,36 @@ function memoryStorage() {
   };
 }
 
+test("saved Field pays keep stored fieldTwo and fieldTwelve, including older high-field tables", () => {
+  const standard = session({
+    id: "standard-field",
+    table: { min: 15, fieldTwo: 2, fieldTwelve: 3, odds: "3-4-5x", vigUpFront: false },
+  });
+  const high = session({
+    id: "high-field",
+    table: { min: 15, fieldTwo: 3, fieldTwelve: 4, odds: "3-4-5x", vigUpFront: false },
+  });
+  const bothDouble = session({
+    id: "both-double",
+    table: { min: 15, fieldTwo: 2, fieldTwelve: 2, odds: "3-4-5x", vigUpFront: false },
+  });
+  const storage = memoryStorage();
+  savePersist(storage, {
+    sessions: [standard, high, bothDouble],
+    activeId: null,
+    customStrategies: [],
+  });
+  const loaded = parsePersist(storage.getItem(SESSION_STORAGE_KEY));
+  assert.deepEqual(
+    loaded.sessions.map((s) => [s.id, s.table.fieldTwo, s.table.fieldTwelve]),
+    [
+      ["standard-field", 2, 3],
+      ["high-field", 3, 4],
+      ["both-double", 2, 2],
+    ],
+  );
+});
+
 test("store deleteSession removes the session from persistent storage", () => {
   const data = sample();
   const next = deleteSession(data, "place");

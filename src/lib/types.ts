@@ -57,6 +57,7 @@ export type BuiltinStrategyId =
   | "track"
   | "pass-odds"
   | "three-point-molly"
+  | "three-point-dolly"
   | "place-68"
   | "iron-cross"
   | "dont-pass";
@@ -270,6 +271,15 @@ export type OpenBets = {
   come: number;
   comeOn: Partial<Record<Box, number>>;
   comeOddsOn: Partial<Record<Box, number>>;
+  /**
+   * Don't Come still in the Don't Come box.
+   * Optional so a session saved before Don't Come still loads. Missing means nothing up.
+   */
+  dc?: number;
+  /** Don't Come flats that have traveled to a box number. */
+  dcOn?: Partial<Record<Box, number>>;
+  /** Lay odds behind a traveled Don't Come. */
+  dcOddsOn?: Partial<Record<Box, number>>;
   /**
    * Hard 4, 6, 8, 10. Optional so a session saved before hard ways still loads.
    * Missing means nothing up.
