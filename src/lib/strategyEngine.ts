@@ -6,7 +6,7 @@ import type {
   CustomStrategy,
   HardWay,
   HitsMode,
-  PropTotal,
+  CountTotal,
   OddsByPoint,
   OddsPair,
   OpenBets,
@@ -677,14 +677,14 @@ function comeoutBetWasWorking(w: StrategyWhen, action: StrategyAction, roll: Rol
   return check.some((n) => numberWasUp(before, n));
 }
 
-function isPropTotal(n: number): n is PropTotal {
-  return n === 2 || n === 3 || n === 11 || n === 12;
+function isCountTotal(n: number): n is CountTotal {
+  return n === 2 || n === 3 || n === 4 || n === 5 || n === 6 || n === 8 || n === 9 || n === 10 || n === 11 || n === 12;
 }
 
-/** Hits that a hitsCount rule can see: working boxes, plus point-on 2/3/11/12. */
+/** Hits that a hitsCount rule can see: any picked point-on roll, bet or no bet. */
 function hitsCountFor(n: number, hits: SessionHitCounts): number {
-  if (isPropTotal(n)) return hits.props?.[n] ?? 0;
-  return hits[n as Box] ?? 0;
+  if (!isCountTotal(n)) return 0;
+  return hits.pointHits?.[n] ?? 0;
 }
 
 function sharedHits(nums: number[], hits: SessionHitCounts): number {
@@ -693,8 +693,8 @@ function sharedHits(nums: number[], hits: SessionHitCounts): number {
 
 function cloneHitMap(hits: SessionHitCounts): SessionHitCounts {
   const next: SessionHitCounts = { ...hits };
-  if (hits.props) next.props = { ...hits.props };
-  else delete next.props;
+  if (hits.pointHits) next.pointHits = { ...hits.pointHits };
+  else delete next.pointHits;
   if (!hits.byRule) {
     delete next.byRule;
     return next;
@@ -1016,9 +1016,9 @@ export function afterRoll(
     if (up) nextHits[box] = (nextHits[box] ?? 0) + 1;
   }
 
-  if (puckBefore.on && isPropTotal(roll.total)) {
-    nextHits.props = { ...(nextHits.props ?? {}) };
-    nextHits.props[roll.total] = (nextHits.props[roll.total] ?? 0) + 1;
+  if (puckBefore.on && isCountTotal(roll.total)) {
+    nextHits.pointHits = { ...(nextHits.pointHits ?? {}) };
+    nextHits.pointHits[roll.total] = (nextHits.pointHits[roll.total] ?? 0) + 1;
   }
 
   if (!puckBefore.on && call.puck.on) {
