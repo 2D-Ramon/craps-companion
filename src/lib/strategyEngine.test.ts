@@ -1321,9 +1321,9 @@ test("ruleLine joins multi-Do actions", () => {
 });
 
 /**
- * Missing hitsMode keeps the pre-change shared-count behavior:
- * working-box hits across the selected numbers, fire on every later
- * matching roll once the sum is at least N, reset only on seven-out.
+ * Missing hitsMode keeps the shared-count, re-fire-after-N behavior.
+ * Box numbers still need a working bet. Picked 2, 3, 11, and 12 count
+ * when they roll while the point is on.
  */
 test("legacy hitsCount sums selected numbers and re-fires after N", () => {
   const custom = plan({
@@ -1373,7 +1373,7 @@ test("legacy hitsCount sums selected numbers and re-fires after N", () => {
   assert.equal(afterReset.bets.place[6], 12);
 });
 
-test("legacy hitsCount ignores rolls that are not working box hits", () => {
+test("legacy hitsCount counts picked 2, 3, 11, and 12 while the point is on", () => {
   const custom = plan({
     id: "custom-hits-legacy-owner",
     name: "Owner numbers",
@@ -1401,17 +1401,17 @@ test("legacy hitsCount ignores rolls that are not working box hits", () => {
     "If 2 or 3 or 4 or 5 or 6 or 8 or 9 or 10 or 11 or 12 hits 4 times",
   );
 
+  const comeoutYo = play(custom, [roll(11)]);
+  assert.equal(comeoutYo.puck.on, false);
+  assert.equal(comeoutYo.hits.props?.[11], undefined);
+
   const craps = play(custom, [roll(5), roll(2), roll(3), roll(11), roll(12)]);
-  assert.equal(craps.bets.place[6], 12);
+  assert.equal(craps.bets.place[6], 24);
   assert.equal((craps.hits as Record<number, number | undefined>)[2], undefined);
+  assert.equal(craps.hits.props?.[2], 1);
+  assert.equal(craps.hits.props?.[11], 1);
 
-  const three = play(custom, [roll(5), roll(6), roll(8), roll(4)]);
-  assert.equal(three.bets.place[6], 12);
-
-  const fourth = play(custom, [roll(5), roll(6), roll(8), roll(4), roll(9)]);
-  assert.equal(fourth.bets.place[6], 24);
-
-  const fifth = play(custom, [roll(5), roll(6), roll(8), roll(4), roll(9), roll(10)]);
+  const fifth = play(custom, [roll(5), roll(2), roll(3), roll(11), roll(12), roll(6)]);
   assert.equal(fifth.bets.place[6], 36);
 });
 
@@ -1596,4 +1596,82 @@ test("hitsMode survives save, edit, and draft reload", () => {
     ],
   });
   assert.equal(legacy.rules[0]?.when.hitsMode, undefined);
+});
+
+test("total hitsMode counts a mix of 2, 11, 6, and 12 toward 4", () => {
+  const custom = acrossHitsPlan("custom-hits-total-props", "total", 4);
+  const third = play(custom, [roll(5), roll(2), roll(11), roll(6)]);
+  assert.equal(third.bets.place[6], 12);
+  assert.equal(third.hits[6], 1);
+  assert.equal(third.hits.props?.[2], 1);
+  assert.equal(third.hits.props?.[11], 1);
+
+  const fourth = play(custom, [roll(5), roll(2), roll(11), roll(6), roll(12)]);
+  assert.equal(fourth.bets.place[6], 24);
+
+  const fifth = play(custom, [roll(5), roll(2), roll(11), roll(6), roll(12), roll(2)]);
+  assert.equal(fifth.bets.place[6], 24);
+});
+
+test("each hitsMode fires when 11 alone reaches N", () => {
+  const custom = acrossHitsPlan("custom-hits-each-yo", "each", 2);
+  const oneYo = play(custom, [roll(5), roll(11)]);
+  assert.equal(oneYo.bets.place[6], 12);
+  assert.equal(oneYo.hits.props?.[11], 1);
+
+  const twoYo = play(custom, [roll(5), roll(11), roll(11)]);
+  assert.equal(twoYo.bets.place[6], 24);
+
+  const mixed = play(custom, [roll(5), roll(11), roll(6), roll(2), roll(12)]);
+  assert.equal(mixed.bets.place[6], 12);
+
+  const thirdYo = play(custom, [roll(5), roll(11), roll(11), roll(11)]);
+  assert.equal(thirdYo.bets.place[6], 24);
+});
+
+test("prop rolls do not change other hit triggers, targets, or the box hit map", () => {
+  const hitRule = plan({
+    id: "custom-hit-regression",
+    name: "Hit six",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-six",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "this" },
+        note: "",
+      },
+    ],
+  });
+
+  const afterProps = play(hitRule, [roll(5), roll(2), roll(11), roll(12)]);
+  assert.equal(afterProps.bets.place[6], 12);
+  assert.equal(afterProps.hits[6], undefined);
+  assert.equal(afterProps.hits[8], undefined);
+
+  const sixHit = play(hitRule, [roll(5), roll(2), roll(11), roll(6)]);
+  assert.equal(sixHit.bets.place[6], 24);
+  assert.equal(sixHit.hits[6], 1);
+
+  const idleBox = plan({
+    id: "custom-idle-box",
+    name: "Idle four",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "count-four",
+        when: { kind: "hitsCount", numbers: [4, 6], hits: 1, hitsMode: "total" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  const fourNoBet = play(idleBox, [roll(5), roll(4)]);
+  assert.equal(fourNoBet.hits[4], undefined);
+  assert.equal(fourNoBet.bets.place[6], 12);
 });

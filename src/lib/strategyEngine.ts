@@ -6,6 +6,7 @@ import type {
   CustomStrategy,
   HardWay,
   HitsMode,
+  PropTotal,
   OddsByPoint,
   OddsPair,
   OpenBets,
@@ -676,12 +677,24 @@ function comeoutBetWasWorking(w: StrategyWhen, action: StrategyAction, roll: Rol
   return check.some((n) => numberWasUp(before, n));
 }
 
+function isPropTotal(n: number): n is PropTotal {
+  return n === 2 || n === 3 || n === 11 || n === 12;
+}
+
+/** Hits that a hitsCount rule can see: working boxes, plus point-on 2/3/11/12. */
+function hitsCountFor(n: number, hits: SessionHitCounts): number {
+  if (isPropTotal(n)) return hits.props?.[n] ?? 0;
+  return hits[n as Box] ?? 0;
+}
+
 function sharedHits(nums: number[], hits: SessionHitCounts): number {
-  return nums.reduce((sum, n) => sum + (hits[n as Box] ?? 0), 0);
+  return nums.reduce((sum, n) => sum + hitsCountFor(n, hits), 0);
 }
 
 function cloneHitMap(hits: SessionHitCounts): SessionHitCounts {
   const next: SessionHitCounts = { ...hits };
+  if (hits.props) next.props = { ...hits.props };
+  else delete next.props;
   if (!hits.byRule) {
     delete next.byRule;
     return next;
@@ -706,7 +719,7 @@ function resetRuleHits(hits: SessionHitCounts, rule: StrategyRule) {
     byRule[rule.id] = { total: sharedHits(nums, hits) };
   } else {
     const each: Partial<Record<number, number>> = {};
-    for (const n of nums) each[n] = hits[n as Box] ?? 0;
+    for (const n of nums) each[n] = hitsCountFor(n, hits);
     byRule[rule.id] = { each };
   }
   hits.byRule = byRule;
@@ -753,7 +766,7 @@ function matchWhen(
     }
     if (w.hitsMode === "each") {
       const spent = hits.byRule?.[ruleId]?.each?.[roll.total] ?? 0;
-      return (hits[roll.total as Box] ?? 0) - spent >= need;
+      return hitsCountFor(roll.total, hits) - spent >= need;
     }
     const totalHits = sharedHits(nums, hits);
     return totalHits >= need;
@@ -1001,6 +1014,11 @@ export function afterRoll(
       (next.comeOn?.[box] ?? 0) > 0 ||
       (isHardWay(box) && (next.hard?.[box] ?? 0) > 0 && hardDecision === "win");
     if (up) nextHits[box] = (nextHits[box] ?? 0) + 1;
+  }
+
+  if (puckBefore.on && isPropTotal(roll.total)) {
+    nextHits.props = { ...(nextHits.props ?? {}) };
+    nextHits.props[roll.total] = (nextHits.props[roll.total] ?? 0) + 1;
   }
 
   if (!puckBefore.on && call.puck.on) {

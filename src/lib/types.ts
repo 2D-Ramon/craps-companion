@@ -20,8 +20,12 @@ export type RuleHitProgress = {
   each?: Partial<Record<number, number>>;
 };
 
+/** Point-on rolls of 2, 3, 11, 12. Used only by hitsCount rules, not the live box hit map. */
+export type PropTotal = 2 | 3 | 11 | 12;
+
 export type SessionHitCounts = Partial<Record<Box, number>> & {
   byRule?: Record<string, RuleHitProgress>;
+  props?: Partial<Record<PropTotal, number>>;
 };
 
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
