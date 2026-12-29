@@ -181,6 +181,12 @@ function hitsModeIn(t: string): "total" | "each" | undefined {
   return undefined;
 }
 
+function hitsCountOnlyIn(t: string): "bet" | "any" | undefined {
+  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only)\b/.test(t)) return "bet";
+  if (/\b(?:any of|whether or not i have a bet|any picked number)\b/.test(t)) return "any";
+  return undefined;
+}
+
 function withoutHardPhrases(t: string): string {
   const num = `(?:${NUM_SRC})`;
   return t
@@ -372,12 +378,14 @@ function buildWhen(rule: string, betNumbers: number[]): StrategyWhen {
   nums = uniqNums(nums);
   if (hits) {
     const hitsMode = hitsModeIn(rule);
+    const hitsCountOnly = hitsCountOnlyIn(rule);
     return {
       kind: "hitsCount",
       number: nums[0],
       numbers: nums.length ? nums : undefined,
       hits,
       ...(hitsMode ? { hitsMode } : {}),
+      ...(hitsCountOnly ? { hitsCountOnly } : {}),
     };
   }
   return { kind: "hit", number: nums[0], numbers: nums.length ? nums : undefined };

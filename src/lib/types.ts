@@ -26,6 +26,8 @@ export type CountTotal = 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 12;
 export type SessionHitCounts = Partial<Record<Box, number>> & {
   byRule?: Record<string, RuleHitProgress>;
   pointHits?: Partial<Record<CountTotal, number>>;
+  /** Point-on rolls that a working bet covered. Used by hitsCount `bet` rules. */
+  betHits?: Partial<Record<CountTotal, number>>;
 };
 
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
@@ -136,6 +138,9 @@ export type WhenKind =
 /** How a hitsCount rule counts. Missing keeps the saved shared-count behavior. */
 export type HitsMode = "total" | "each";
 
+/** Which picked rolls a hitsCount rule counts. Missing acts as `bet`. */
+export type HitsCountOnly = "bet" | "any";
+
 export type StrategyWhen = {
   kind: WhenKind;
   number?: number;
@@ -148,6 +153,12 @@ export type StrategyWhen = {
    * Missing keeps the older shared-count rule, including re-firing after N.
    */
   hitsMode?: HitsMode;
+  /**
+   * `bet` counts a picked roll only when a working bet covers it.
+   * `any` counts any picked point-on roll.
+   * Missing acts as `bet`.
+   */
+  hitsCountOnly?: HitsCountOnly;
   /**
    * Only fire while the puck is on one of these points.
    * Empty or missing means any point. pointSet already names the point, so this stays off there.

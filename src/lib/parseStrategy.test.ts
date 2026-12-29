@@ -731,6 +731,24 @@ test("trailing point conditions joined by comma or and keep each bet's own point
   assert.equal(leading.unparsed.length, 0);
 });
 
+test("bet and any hit phrasing set hitsCountOnly", () => {
+  const bets = parseStrategyText("Place 6 and 8, if 6 or 8 hits 4 times on numbers I have bets on press both");
+  assert.equal(bets.rules[0]?.when.kind, "hitsCount");
+  assert.equal(bets.rules[0]?.when.hitsCountOnly, "bet");
+
+  const only = parseStrategyText("Place 6 and 8, after 2 hits only my bets press both");
+  assert.equal(only.rules[0]?.when.hitsCountOnly, "bet");
+
+  const anyOf = parseStrategyText("Place 6 and 8, if any of 6 or 8 hits 4 times total press both");
+  assert.equal(anyOf.rules[0]?.when.hitsCountOnly, "any");
+
+  const whether = parseStrategyText("Place 6 and 8, if 6 or 8 hits 4 times whether or not I have a bet press both");
+  assert.equal(whether.rules[0]?.when.hitsCountOnly, "any");
+
+  const plain = parseStrategyText("Place 6 and 8, press both after two hits");
+  assert.equal(plain.rules[0]?.when.hitsCountOnly, undefined);
+});
+
 test("total and each hit phrasing set hitsMode", () => {
   const totalTimes = parseStrategyText("Place 6 and 8, if they hit a total of 4 times press both");
   assert.equal(totalTimes.rules[0]?.when.kind, "hitsCount");

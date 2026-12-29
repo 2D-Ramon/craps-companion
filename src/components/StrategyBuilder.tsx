@@ -52,6 +52,8 @@ import {
   LEGACY_ACTION_OPTIONS,
   LEGACY_WHEN_OPTIONS,
   WHEN_OPTIONS,
+  hitsCountOnlyHelper,
+  hitsCountOnlyOf,
   hitsModeHelper,
   kindLabel,
   phaseLabel,
@@ -1626,6 +1628,7 @@ function RuleRow({
                 kind,
                 hits: kind === "hitsCount" ? (when.hits ?? 2) : when.hits,
                 hitsMode: kind === "hitsCount" ? (when.hitsMode ?? "total") : undefined,
+                hitsCountOnly: kind === "hitsCount" ? (when.hitsCountOnly ?? "bet") : undefined,
                 onlyOnPoints: kind === "pointSet" ? undefined : when.onlyOnPoints,
               },
             });
@@ -1697,6 +1700,26 @@ function RuleRow({
             </button>
           </div>
           <p className="sb-hint">{hitsModeHelper(when)}</p>
+          <p className="text-xs mb-1">Which rolls count</p>
+          <div className="sb-hits-modes" role="group" aria-label="Which rolls count">
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={hitsCountOnlyOf(when) === "bet"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsCountOnly: "bet" } })}
+            >
+              Only numbers I have a bet on
+            </button>
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={hitsCountOnlyOf(when) === "any"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsCountOnly: "any" } })}
+            >
+              Every number I picked
+            </button>
+          </div>
+          <p className="sb-hint">{hitsCountOnlyHelper(when)}</p>
         </div>
       )}
       {when.kind === "hitsCount" && (
