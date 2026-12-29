@@ -43,7 +43,7 @@ test("press both and either keep every number", () => {
   assert.equal(both.rules[0]?.when.hits, 2);
   assert.deepEqual(both.rules[0]?.action.numbers, [6, 8]);
   assert.equal(both.rules[0]?.action.target, "place");
-  assert.match(ruleLine(both.rules[0]), /If 6 or 8 hits twice → Press Place 6 and 8/);
+  assert.match(ruleLine(both.rules[0]), /If any of 6, 8 hits twice total → Press Place 6 and 8/);
 
   const after = parseStrategyText("After two hits on 6 and 8, press both");
   assert.deepEqual(after.rules[0]?.when.numbers, [6, 8]);
@@ -156,7 +156,7 @@ test("the placeholder example reads the way the editor says it", () => {
     [6, 8],
   );
   assert.equal(p.rules.length, 1);
-  assert.equal(ruleLine(p.rules[0]), "If 6 hits twice → Press Place 6");
+  assert.equal(ruleLine(p.rules[0]), "If any of 6 hits twice total → Press Place 6");
   assert.equal(p.unparsed.length, 0);
 });
 

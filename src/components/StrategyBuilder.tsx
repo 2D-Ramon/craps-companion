@@ -1685,7 +1685,7 @@ function RuleRow({
             <button
               type="button"
               className="sb-type"
-              aria-pressed={when.hitsMode === "total"}
+              aria-pressed={when.hitsMode !== "each"}
               onClick={() => onChange({ ...rule, when: { ...when, hitsMode: "total" } })}
             >
               Total of any selected

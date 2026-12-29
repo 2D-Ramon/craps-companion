@@ -272,11 +272,13 @@ export function betsAfterRoll(
   hits: HitMap,
   custom: CustomStrategy | null,
   cash?: number,
+  /** Layout before this roll settled. Used to decide which bet-mode hits count. */
+  beforeSettle?: OpenBets,
 ): { bets: OpenBets; hits: HitMap } {
   let next = bets;
   let nextHits = hits;
   if (custom) {
-    const stepped = afterRoll(custom, table, next, puckBefore, call, roll, hits, cash);
+    const stepped = afterRoll(custom, table, next, puckBefore, call, roll, hits, cash, beforeSettle);
     next = stepped.bets;
     nextHits = stepped.hits;
   } else {
@@ -336,11 +338,12 @@ export function simulateOnRolls(
   for (const r of rolls) {
     const full = { ...r, shooter };
     const before = puck;
+    const beforeSettle = bets;
     const { bets: nb, delta, call } = settle(bets, puck, full, table, !custom);
     bets = nb;
     pnl += delta;
     puck = call.puck;
-    const stepped = betsAfterRoll(id, bets, table, before, call, full, hits, custom ?? null);
+    const stepped = betsAfterRoll(id, bets, table, before, call, full, hits, custom ?? null, undefined, beforeSettle);
     pnl -= upFrontVigCharge(bets, stepped.bets, table);
     bets = stepped.bets;
     hits = stepped.hits;

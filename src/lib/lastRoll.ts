@@ -120,6 +120,7 @@ export function replayTable(input: {
     puck = marked;
     const full: Roll = { ...r, shooter };
     const before = puck;
+    const beforeSettle = bets;
     const settled = settle(bets, puck, full, table, !custom);
     lastNet = settled.delta;
     bets = settled.bets;
@@ -137,6 +138,7 @@ export function replayTable(input: {
       hits,
       custom,
       cash,
+      beforeSettle,
     );
     bets = stepped.bets;
     hits = stepped.hits;

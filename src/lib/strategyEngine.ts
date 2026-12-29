@@ -140,6 +140,11 @@ export function hitsCountOnlyOf(w: StrategyWhen): HitsCountOnly {
   return w.hitsCountOnly === "any" ? "any" : "bet";
 }
 
+/** Missing hitsMode counts any mix of the selected numbers, then fires once and resets. */
+export function hitsModeOf(w: StrategyWhen): HitsMode {
+  return w.hitsMode === "each" ? "each" : "total";
+}
+
 function cleanRule(r: StrategyRule): StrategyRule {
   const onlyOnPoints = r.when.kind === "pointSet" ? undefined : cleanOnPoints(r.when.onlyOnPoints);
   const hitsMode = r.when.kind === "hitsCount" ? cleanHitsMode(r.when.hitsMode) : undefined;
@@ -296,14 +301,11 @@ export function whenLabel(w: StrategyWhen): string {
         : w.hitsCountOnly === "bet"
           ? " (bet numbers only)"
           : "";
-    if (w.hitsMode === "total") {
-      const list = nums.length ? nums.join(", ") : "";
-      return list ? `If any of ${list} hits ${times} total${scope}` : `If a number hits ${times} total${scope}`;
-    }
-    if (w.hitsMode === "each") {
+    if (hitsModeOf(w) === "each") {
       return ntxt ? `If ${ntxt} hits ${times} (each)${scope}` : `If a number hits ${times} (each)${scope}`;
     }
-    return ntxt ? `If ${ntxt} hits ${times}${scope}` : `If a number hits ${times}${scope}`;
+    const list = nums.length ? nums.join(", ") : "";
+    return list ? `If any of ${list} hits ${times} total${scope}` : `If a number hits ${times} total${scope}`;
   }
   if (w.kind === "roll") return ntxt ? `If ${ntxt} rolls` : "If the roll is";
   return "When";
@@ -314,14 +316,10 @@ export function hitsModeHelper(w: StrategyWhen): string {
   const nums = whenNumbers(w);
   const n = w.hits ?? 2;
   const list = nums.length ? nums.join(", ") : "the selected numbers";
-  if (w.hitsMode === "each") {
+  if (hitsModeOf(w) === "each") {
     return nums.length === 1
       ? `Fires when ${nums[0]} hits ${n} times by itself`
       : `Fires when one number hits ${n} times by itself`;
-  }
-  if (w.hitsMode === "total" || !w.hitsMode) {
-    const mix = `Any mix of ${list} counts toward ${n} total hits`;
-    return w.hitsMode === "total" ? mix : `${mix}. Saved rules keep firing after that until you pick a mode.`;
   }
   return `Any mix of ${list} counts toward ${n} total hits`;
 }
@@ -714,6 +712,7 @@ function isPropTotal(n: number): boolean {
 
 /**
  * Whether a working Live Table bet covers this point-on roll.
+ * `bets` must be the layout as it stood before this roll settled.
  * Boxes: Place, Buy, Lay, Come on that number, or a hard-way win.
  * 2, 3, 11, 12: a working Field win, or a Come flat win on 11.
  * Live Table does not track horn or hop bets.
@@ -770,8 +769,8 @@ function cloneHitMap(hits: SessionHitCounts): SessionHitCounts {
 }
 
 function resetRuleHits(hits: SessionHitCounts, rule: StrategyRule) {
-  const mode = rule.when.hitsMode;
-  if (rule.when.kind !== "hitsCount" || (mode !== "total" && mode !== "each")) return;
+  if (rule.when.kind !== "hitsCount") return;
+  const mode = hitsModeOf(rule.when);
   const nums = whenNumbers(rule.when);
   const only = hitsCountOnlyOf(rule.when);
   const byRule = { ...(hits.byRule ?? {}) };
@@ -821,16 +820,12 @@ function matchWhen(
     if (!nums.includes(roll.total)) return false;
     const need = w.hits ?? 2;
     const only = hitsCountOnlyOf(w);
-    if (w.hitsMode === "total") {
+    if (hitsModeOf(w) === "total") {
       const spent = hits.byRule?.[ruleId]?.total ?? 0;
       return sharedHits(nums, hits, only) - spent >= need;
     }
-    if (w.hitsMode === "each") {
-      const spent = hits.byRule?.[ruleId]?.each?.[roll.total] ?? 0;
-      return hitsCountFor(roll.total, hits, only) - spent >= need;
-    }
-    const totalHits = sharedHits(nums, hits, only);
-    return totalHits >= need;
+    const spent = hits.byRule?.[ruleId]?.each?.[roll.total] ?? 0;
+    return hitsCountFor(roll.total, hits, only) - spent >= need;
   }
   return false;
 }
@@ -1041,6 +1036,8 @@ export function afterRoll(
   roll: Roll,
   hits: HitMap,
   cash?: number,
+  /** Layout before this roll settled. Bet-mode hits use this, because settle moves or removes Come and Lay. */
+  beforeSettle?: OpenBets,
 ): { bets: OpenBets; hits: HitMap } {
   const m = migrateCustom(custom);
   const next: OpenBets = {
@@ -1065,6 +1062,7 @@ export function afterRoll(
     comeOn: { ...next.comeOn },
     hard: { ...(next.hard ?? {}) },
   };
+  const workingBefore = beforeSettle ?? bets;
 
   if (puckBefore.on && isBox) {
     const hardDecision = isHardWay(box) ? hardRollResult(roll, box) : "stay";
@@ -1080,7 +1078,7 @@ export function afterRoll(
   if (puckBefore.on && isCountTotal(roll.total)) {
     nextHits.pointHits = { ...(nextHits.pointHits ?? {}) };
     nextHits.pointHits[roll.total] = (nextHits.pointHits[roll.total] ?? 0) + 1;
-    if (workingBetCovers(roll, next, table)) {
+    if (workingBetCovers(roll, workingBefore, table)) {
       nextHits.betHits = { ...(nextHits.betHits ?? {}) };
       nextHits.betHits[roll.total] = (nextHits.betHits[roll.total] ?? 0) + 1;
     }
