@@ -270,15 +270,18 @@ function splitClauses(t: string): string[] {
 
 type ActKind = StrategyAction["kind"] | "unsupported";
 
-function hasOddsPairPhrase(t: string): boolean {
-  return new RegExp(PAIR_SRC, "i").test(t);
+function pointOddsAnchored(t: string): boolean {
+  if (/\b(?:behind|on)\s+(?:the\s+)?point\b/.test(t)) return true;
+  if (!hasTrigger(t)) return false;
+  // A line bet that only names its own odds stays a line bet, even next to a When.
+  if (/\b(?:pass\s+line|don't\s+pass|dont\s+pass|come\s+bets?)\b/.test(t) && !/\b(?:put|lay)\b/.test(t)) {
+    return false;
+  }
+  return /\blay\b/.test(t) || /\bput\b/.test(t) || /\bodds\b/.test(t);
 }
 
 function pointDoKind(t: string): "pointOdds" | "betPoint" | null {
-  if (/\bodds\b/.test(t) && /\b(?:behind|on)\s+(?:the\s+)?point\b/.test(t)) return "pointOdds";
-  if (/\blay\b/.test(t) && /\bodds\b/.test(t) && (hasOddsPairPhrase(t) || /\b(?:behind|on)\s+(?:the\s+)?point\b/.test(t))) {
-    return "pointOdds";
-  }
+  if (/\bodds\b/.test(t) && pointOddsAnchored(t)) return "pointOdds";
   if (/\bplace\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
   if (/\bbuy\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
   return null;
@@ -741,7 +744,7 @@ export function extractByPointOdds(tagged: string): { rest: string; oddsByPoint:
   const pair = `(${PAIR_SRC})`;
   const found: OddsByPoint = {};
   const run = new RegExp(
-    `(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}(?:\\s*,\\s*«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair})*`,
+    `(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}(?:\\s*(?:,|and)\\s*«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair})*`,
     "gi",
   );
   const rest = tagged.replace(run, (all) => {
@@ -946,7 +949,9 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           : [4, 10]
       : [];
     const laySource = boxesIn(withoutHardPhrases(betText));
-    const layNums: Box[] = has(betText, /\blay\b/) ? (laySource.length ? laySource : [...BOXES]) : [];
+    const laySaid =
+      has(betText, /\blay\b/) && !has(betText, /\blay\s+odds\b/) && !has(tagged, /\blay\s+odds\b/);
+    const layNums: Box[] = laySaid ? (laySource.length ? laySource : [...BOXES]) : [];
     const clauseField = has(betText, /\bfield\b/) || has(betText, /\biron\s*cross\b/);
     const dark = has(betText, /\b(don't\s+pass|dont\s+pass|dark\s+side)\b/);
     const right =

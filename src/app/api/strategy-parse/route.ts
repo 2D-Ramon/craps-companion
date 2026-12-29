@@ -51,7 +51,7 @@ action.target: pass | dont | field | place | buy | lay | come | hard | this | al
 Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
 action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
-pointOdds: "odds on the point" or "odds behind the point". amountsByPair uses keys "4/10", "5/9", and "6/8". "put $30 odds on 4 and 10 and $15 on 5 and 9 behind the point" is pointOdds with amountsByPair {"4/10":30,"5/9":15} and no come-out Pass bet. Pair names may be "4 and 10", "4/10", "4-10", or "6 and 8", in any order. A single dollar amount with no pairs fills all three pairs. "lay $40 odds on 4 and 10 and $30 on 6 and 8" is Don't Pass pointOdds. lineSide is pass or dontPass. oddsAdjust is set or add. Missing oddsAdjust means set to. A missing or 0 pair does nothing on those points. Never turn these pair numbers into Place, Buy, or Lay bets, and never add a Pass bet unless they also said pass line.
+pointOdds: "odds on the point" or "odds behind the point". amountsByPair uses keys "4/10", "5/9", and "6/8". "put $30 odds on 4 and 10 and $15 on 5 and 9 behind the point" is pointOdds with amountsByPair {"4/10":30,"5/9":15} and no come-out Pass bet. Pair names may be "4 and 10", "4/10", "4-10", or "6 and 8", in any order. A single dollar amount with no pairs fills all three pairs. "lay $40 odds on 4 and 10 and $30 on 6 and 8 behind the point" and "When the point is set, lay $40 odds on 4 and 10 and $30 on 6 and 8" are Don't Pass pointOdds. "Don't pass $10 with lay odds $40 on 4 and 10 and $24 on 6 and 8" is a Don't Pass line bet with oddsByPoint, not a rule. Lay odds or odds become pointOdds only with "behind the point", "on the point", or a When clause. lineSide is pass or dontPass. oddsAdjust is set or add. Missing oddsAdjust means set to. A missing or 0 pair does nothing on those points. Never turn these pair numbers into Place, Buy, or Lay bets, and never add a Pass bet unless they also said pass line.
 betPoint: "place the point" or "buy the point". pointBetKind is place or buy. amountsByPair uses the same pair keys. "place the point $10 on 4 and 10, $12 on 6 and 8" is Place betPoint with {"4/10":10,"6/8":12}. A single dollar amount with no pairs fills all three pairs. Never turn the current point into a numbered Place or Buy bet.
 If there is no single number, set target to field, pass, dont, come, all, or this so it matches a real choice.
 
@@ -215,7 +215,8 @@ export async function POST(req: Request) {
   const localPointDo = fallback.rules.some((rule) =>
     [rule.action, ...(rule.actions ?? [])].some((action) => action.kind === "pointOdds" || action.kind === "betPoint"),
   );
-  if (!key || (localPointDo && fallback.unparsed.length === 0)) {
+  const localByPoint = [...fallback.comeout, ...fallback.point].some((bet) => bet.oddsByPoint);
+  if (!key || ((localPointDo || localByPoint) && fallback.unparsed.length === 0)) {
     return NextResponse.json({ ...fallback, source: "local" });
   }
 

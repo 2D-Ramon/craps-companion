@@ -803,12 +803,41 @@ test("per-pair point odds keep every named pair and do not add a come-out Pass",
 });
 
 test("lay odds on named pairs become Don't Pass point odds", () => {
-  const p = parseStrategyText("lay $40 odds on 4 and 10 and $30 on 6 and 8");
+  const p = parseStrategyText("lay $40 odds on 4 and 10 and $30 on 6 and 8 behind the point");
   assert.equal(p.rules[0]?.action.kind, "pointOdds");
   assert.equal(p.rules[0]?.action.lineSide, "dontPass");
   assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 40, "6/8": 30 });
   assert.equal(p.comeout.some((b) => b.kind === "pass" || b.kind === "dont"), false);
   assert.equal(p.point.some((b) => b.kind === "lay"), false);
+
+  const when = parseStrategyText("When the point is set, lay $40 odds on 4 and 10 and $30 on 6 and 8");
+  assert.equal(when.rules[0]?.action.kind, "pointOdds");
+  assert.equal(when.rules[0]?.action.lineSide, "dontPass");
+  assert.deepEqual(when.rules[0]?.action.amountsByPair, { "4/10": 40, "6/8": 30 });
+  assert.equal(when.rules.length, 1);
+});
+
+test("line lay odds stay on the Don't Pass or Pass bet and do not add a rule", () => {
+  const dont = parseStrategyText("Don't pass $10 with lay odds $40 on 4 and 10 and $24 on 6 and 8");
+  assert.equal(dont.comeout.length, 1);
+  assert.equal(dont.comeout[0]?.kind, "dont");
+  assert.equal(dont.comeout[0]?.dollars, 10);
+  assert.equal(dont.comeout[0]?.oddsByPoint?.["4/10"], 40);
+  assert.equal(dont.comeout[0]?.oddsByPoint?.["6/8"], 24);
+  assert.equal(dont.comeout[0]?.oddsByPoint?.["5/9"], undefined);
+  assert.equal(dont.rules.length, 0);
+  assert.equal(dont.point.some((b) => b.kind === "lay"), false);
+  assert.equal([...dont.comeout, ...dont.point].some((b) => b.kind === "lay"), false);
+
+  const pass = parseStrategyText("Pass line $10 with $30 odds on 4 and 10 and $50 on 6 and 8");
+  assert.equal(pass.comeout.length, 1);
+  assert.equal(pass.comeout[0]?.kind, "pass");
+  assert.equal(pass.comeout[0]?.dollars, 10);
+  assert.equal(pass.comeout[0]?.oddsByPoint?.["4/10"], 30);
+  assert.equal(pass.comeout[0]?.oddsByPoint?.["6/8"], 50);
+  assert.equal(pass.comeout[0]?.oddsByPoint?.["5/9"], undefined);
+  assert.equal(pass.rules.length, 0);
+  assert.equal(pass.point.some((b) => b.kind === "place" || b.kind === "lay"), false);
 });
 
 test("place the point and buy the point keep per-pair amounts", () => {
