@@ -829,6 +829,11 @@ test("line lay odds stay on the Don't Pass or Pass bet and do not add a rule", (
   assert.equal(dont.point.some((b) => b.kind === "lay"), false);
   assert.equal([...dont.comeout, ...dont.point].some((b) => b.kind === "lay"), false);
 
+  const dontThree = parseStrategyText("Don't pass $10 with lay odds $40 on 4 and 10, $30 on 5 and 9, and $24 on 6 and 8");
+  assert.deepEqual(dontThree.comeout[0]?.oddsByPoint, { "4/10": 40, "5/9": 30, "6/8": 24 });
+  assert.equal(dontThree.rules.length, 0);
+  assert.equal(dontThree.point.some((b) => b.kind === "lay"), false);
+
   const pass = parseStrategyText("Pass line $10 with $30 odds on 4 and 10 and $50 on 6 and 8");
   assert.equal(pass.comeout.length, 1);
   assert.equal(pass.comeout[0]?.kind, "pass");
@@ -838,6 +843,57 @@ test("line lay odds stay on the Don't Pass or Pass bet and do not add a rule", (
   assert.equal(pass.comeout[0]?.oddsByPoint?.["5/9"], undefined);
   assert.equal(pass.rules.length, 0);
   assert.equal(pass.point.some((b) => b.kind === "place" || b.kind === "lay"), false);
+
+  const passThree = parseStrategyText("Pass line $10 with $20 odds on 4 and 10, $30 on 5 and 9, and $24 on 6 and 8");
+  assert.deepEqual(passThree.comeout[0]?.oddsByPoint, { "4/10": 20, "5/9": 30, "6/8": 24 });
+  assert.equal(passThree.rules.length, 0);
+  assert.equal(passThree.point.some((b) => b.kind === "place"), false);
+});
+
+test("bare lay odds fall back to Lay bets and never create a Pass bet", () => {
+  const both = parseStrategyText("lay $40 odds on 4 and 10 and $30 on 6 and 8");
+  assert.equal(both.comeout.some((b) => b.kind === "pass"), false);
+  assert.equal(both.pass, false);
+  assert.equal(both.rules.length, 0);
+  assert.equal(both.point.some((b) => b.kind === "lay" && b.dollars == null), false);
+  assert.deepEqual(
+    both.point.filter((b) => b.kind === "lay").map((b) => [b.number, b.dollars]),
+    [
+      [4, 40],
+      [6, 30],
+      [8, 30],
+      [10, 40],
+    ],
+  );
+
+  const single = parseStrategyText("Lay odds $20 on 4");
+  assert.equal(single.point.length, 1);
+  assert.equal(single.point[0]?.kind, "lay");
+  assert.equal(single.point[0]?.number, 4);
+  assert.equal(single.point[0]?.dollars, 20);
+  assert.equal(single.comeout.some((b) => b.kind === "pass"), false);
+  assert.equal(single.unparsed.length, 0);
+
+  const hitAmountFirst = parseStrategyText("If 6 hits, lay $40 odds on 4");
+  assert.equal(hitAmountFirst.rules.length, 0);
+  assert.deepEqual(
+    hitAmountFirst.point.filter((b) => b.kind === "lay").map((b) => [b.number, b.dollars ?? null]),
+    [
+      [4, null],
+      [6, null],
+    ],
+  );
+  assert.equal(hitAmountFirst.comeout.some((b) => b.kind === "pass"), false);
+
+  const hitOddsFirst = parseStrategyText("If 6 hits, lay odds $20 on 4");
+  assert.equal(hitOddsFirst.rules.length, 0);
+  assert.deepEqual(
+    hitOddsFirst.point.filter((b) => b.kind === "lay").map((b) => [b.number, b.dollars ?? null]),
+    [
+      [4, 20],
+      [6, null],
+    ],
+  );
 });
 
 test("place the point and buy the point keep per-pair amounts", () => {
