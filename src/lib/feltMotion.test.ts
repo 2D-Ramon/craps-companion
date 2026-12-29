@@ -276,16 +276,21 @@ test("come stays off on the come-out and hardways sit on the felt once the point
   assert.equal(spotAmount(on, "come"), 10);
 });
 
-test("hardway chips are a felt spot and don't come still is not", () => {
+test("hardway and don't come chips are felt spots", () => {
   const bets: OpenBets = {
     ...emptyBets(),
     pass: 15,
     come: 10,
     comeOn: { 8: 10 },
     comeOddsOn: { 8: 50 },
+    dc: 10,
+    dcOn: { 9: 10 },
+    dcOddsOn: { 9: 60 },
     hard: { 6: 5 },
   };
   assert.equal(spotAmount(bets, "hard:6"), 5);
-  assert.equal(spotAmount(bets, "dc"), 0);
+  assert.equal(spotAmount(bets, "dc"), 10);
+  assert.equal(spotAmount(bets, "dcOn:9"), 10);
+  assert.equal(spotAmount(bets, "dcOdds:9"), 60);
   assert.equal(spotAmount(bets, "comeOn:8"), 10);
 });

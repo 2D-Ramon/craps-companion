@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { LiveTable } from "@/components/LiveTable";
 import { StrategyPicker } from "@/components/StrategyPicker";
-import { tableRulesWithVigs } from "@/lib/payouts";
+import { liveTableFieldPays, tableRulesWithVigs } from "@/lib/payouts";
 import { strategyLabel, tableStrategyFromQuery } from "@/lib/strategies";
 import { useStore } from "@/lib/store";
 import type { Goal, GoalKind, StrategyId } from "@/lib/types";
@@ -91,7 +91,7 @@ export function TableBuyIn() {
   const [lossVal, setLossVal] = useState("150");
   const [puckOn, setPuckOn] = useState(false);
   const [point, setPoint] = useState<4 | 5 | 6 | 8 | 9 | 10>(4);
-  const [fieldHigh, setFieldHigh] = useState(false);
+  const [fieldBothDouble, setFieldBothDouble] = useState(false);
   const [buyVigUpFront, setBuyVigUpFront] = useState(false);
   const [layVigUpFront, setLayVigUpFront] = useState(false);
   const [err, setErr] = useState("");
@@ -130,8 +130,7 @@ export function TableBuyIn() {
         table: tableRulesWithVigs(
           {
             min: tableMin,
-            fieldTwo: fieldHigh ? 3 : 2,
-            fieldTwelve: fieldHigh ? 4 : 3,
+            ...liveTableFieldPays(fieldBothDouble),
             odds: "3-4-5x",
           },
           buyVigUpFront,
@@ -255,13 +254,17 @@ export function TableBuyIn() {
       <div className="pit-card p-3 space-y-2">
         <p className="text-sm font-semibold">Field pays</p>
         <p className="text-sm text-muted">
-          {fieldHigh
-            ? "1x on 3, 4, 9, 10, 11 · 3x on 2 · 4x on 12"
+          {fieldBothDouble
+            ? "1x on 3, 4, 9, 10, 11 · 2x on 2 · 2x on 12"
             : "1x on 3, 4, 9, 10, 11 · 2x on 2 · 3x on 12"}
         </p>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={fieldHigh} onChange={(e) => setFieldHigh(e.target.checked)} />
-          This table is the high field (3x on 2, 4x on 12)
+          <input
+            type="checkbox"
+            checked={fieldBothDouble}
+            onChange={(e) => setFieldBothDouble(e.target.checked)}
+          />
+          2 pays 2x and 12 pays 2x
         </label>
       </div>
 

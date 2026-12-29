@@ -1163,6 +1163,9 @@ export function afterRoll(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    dc: bets.dc ?? 0,
+    dcOn: { ...(bets.dcOn ?? {}) },
+    dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
   const nextHits: HitMap = cloneHitMap(hits);

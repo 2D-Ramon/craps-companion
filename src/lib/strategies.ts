@@ -8,7 +8,7 @@ import type {
   StrategyId,
   TableRules,
 } from "./types";
-import { emptyBets, oddsMultiple, settle, upFrontVigCharge } from "./payouts";
+import { emptyBets, maxOddsAmount, oddsMultiple, settle, upFrontVigCharge } from "./payouts";
 import type { RollCall } from "./puck";
 import {
   afterRoll,
@@ -24,6 +24,7 @@ export const STRATEGIES: BuiltinStrategyId[] = [
   "track",
   "pass-odds",
   "three-point-molly",
+  "three-point-dolly",
   "place-68",
   "iron-cross",
   "dont-pass",
@@ -33,6 +34,7 @@ export const STRATEGY_LABEL: Record<BuiltinStrategyId, string> = {
   track: "Track only",
   "pass-odds": "Pass + odds",
   "three-point-molly": "Three Point Molly",
+  "three-point-dolly": "3 Point Dolly",
   "place-68": "Place 6 & 8",
   "iron-cross": "Iron Cross",
   "dont-pass": "Don't Pass + odds",
@@ -43,6 +45,8 @@ export const STRATEGY_BLURB: Record<BuiltinStrategyId, string> = {
   "pass-odds": "Pass line at table min, odds 3-4-5x when the point is on.",
   "three-point-molly":
     "Pass line plus two come bets, full odds on each. Keep three points working.",
+  "three-point-dolly":
+    "Don't Pass plus two don't come bets, full lay odds on each. Keep three points working.",
   "place-68": "Place 6 and 8 (inside) and collect.",
   "iron-cross": "Place 5, 6, 8 plus a field bet. Covers everything but 7.",
   "dont-pass": "Don't Pass at table min, lay odds when the point is on.",
@@ -142,7 +146,21 @@ export function seedBets(
     b.pass = min;
     return b;
   }
+  if (id === "three-point-dolly") {
+    b.dont = min;
+    return b;
+  }
   return b;
+}
+
+function dcPointCount(bets: OpenBets, min: number): number {
+  const unit = Math.max(1, min);
+  let n = 0;
+  for (const box of BOXES) {
+    const flat = bets.dcOn?.[box] ?? 0;
+    if (flat > 0) n += Math.max(1, Math.round(flat / unit));
+  }
+  return n;
 }
 
 function comePointCount(bets: OpenBets, min: number): number {
@@ -156,13 +174,7 @@ function comePointCount(bets: OpenBets, min: number): number {
 }
 
 /** After the roll pays, put Molly back to pass + two come points with full odds. */
-export function applyBuiltinStrategy(
-  id: StrategyId,
-  bets: OpenBets,
-  table: TableRules,
-  call: RollCall,
-): OpenBets {
-  if (id !== "three-point-molly") return bets;
+function applyMolly(bets: OpenBets, table: TableRules, call: RollCall): OpenBets {
   const next: OpenBets = {
     ...bets,
     place: { ...bets.place },
@@ -171,6 +183,9 @@ export function applyBuiltinStrategy(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    dc: bets.dc ?? 0,
+    dcOn: { ...(bets.dcOn ?? {}) },
+    dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
   const min = table.min;
@@ -200,6 +215,62 @@ export function applyBuiltinStrategy(
   return next;
 }
 
+/** After the roll pays, put Dolly back to Don't Pass + two Don't Come points with full lay odds. */
+function applyDolly(bets: OpenBets, table: TableRules, call: RollCall): OpenBets {
+  const next: OpenBets = {
+    ...bets,
+    place: { ...bets.place },
+    buy: { ...(bets.buy ?? {}) },
+    lay: { ...(bets.lay ?? {}) },
+    come: bets.come ?? 0,
+    comeOn: { ...(bets.comeOn ?? {}) },
+    comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    dc: bets.dc ?? 0,
+    dcOn: { ...(bets.dcOn ?? {}) },
+    dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
+    hard: { ...(bets.hard ?? {}) },
+  };
+  const min = table.min;
+  if (!next.dont) next.dont = min;
+
+  if (!call.puck.on) {
+    // Come-out 12 is a Don't Come push. Other puck-off rolls take a leftover DC down.
+    if (!(call.craps && (next.dc ?? 0) > 0)) next.dc = 0;
+    next.dontOdds = 0;
+    next.dcOddsOn = {};
+    if (call.sevenOut) next.dcOn = {};
+    return next;
+  }
+
+  if (next.dont && !next.dontOdds) {
+    next.dontOdds = maxOddsAmount(next.dont, call.puck.point, table, true);
+  }
+  next.dcOn = { ...(next.dcOn ?? {}) };
+  next.dcOddsOn = { ...(next.dcOddsOn ?? {}) };
+  for (const box of BOXES) {
+    const flat = next.dcOn[box] ?? 0;
+    if (!flat) {
+      delete next.dcOddsOn[box];
+      continue;
+    }
+    next.dcOddsOn[box] = maxOddsAmount(flat, box, table, true);
+  }
+  if (dcPointCount(next, min) >= 2) next.dc = 0;
+  else if (!next.dc) next.dc = min;
+  return next;
+}
+
+export function applyBuiltinStrategy(
+  id: StrategyId,
+  bets: OpenBets,
+  table: TableRules,
+  call: RollCall,
+): OpenBets {
+  if (id === "three-point-molly") return applyMolly(bets, table, call);
+  if (id === "three-point-dolly") return applyDolly(bets, table, call);
+  return bets;
+}
+
 /**
  * Place, buy, lay, and field follow the puck.
  * They are on the layout only while a point is on, unless the come-out
@@ -227,6 +298,9 @@ export function alignBetsToPuck(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    dc: bets.dc ?? 0,
+    dcOn: { ...(bets.dcOn ?? {}) },
+    dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
   if (!puckOn) {
@@ -239,6 +313,8 @@ export function alignBetsToPuck(
     next.dontOdds = 0;
     next.come = seed.come ?? 0;
     next.comeOddsOn = {};
+    next.dc = seed.dc ?? 0;
+    next.dcOddsOn = {};
     return next;
   }
   for (const box of BOXES) {
@@ -254,6 +330,7 @@ export function alignBetsToPuck(
   }
   if (!next.field && seed.field) next.field = seed.field;
   if (!next.come && seed.come) next.come = seed.come;
+  if (!next.dc && seed.dc) next.dc = seed.dc;
   return next;
 }
 
@@ -311,6 +388,9 @@ export function reseedAfterSevenOut(
   bets.come = seed.come ?? 0;
   bets.comeOn = { ...(seed.comeOn ?? {}) };
   bets.comeOddsOn = { ...(seed.comeOddsOn ?? {}) };
+  bets.dc = seed.dc ?? 0;
+  bets.dcOn = { ...(seed.dcOn ?? {}) };
+  bets.dcOddsOn = { ...(seed.dcOddsOn ?? {}) };
   bets.hard = { ...(seed.hard ?? {}) };
   return bets;
 }

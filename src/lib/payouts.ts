@@ -13,6 +13,7 @@ export function workingAmount(bets: OpenBets | null | undefined): number {
     (bets.dont || 0) +
     (bets.dontOdds || 0) +
     (bets.come || 0) +
+    (bets.dc || 0) +
     (bets.field || 0);
   for (const box of BOXES) {
     n += bets.place?.[box] || 0;
@@ -20,6 +21,8 @@ export function workingAmount(bets: OpenBets | null | undefined): number {
     n += bets.lay?.[box] || 0;
     n += bets.comeOn?.[box] || 0;
     n += bets.comeOddsOn?.[box] || 0;
+    n += bets.dcOn?.[box] || 0;
+    n += bets.dcOddsOn?.[box] || 0;
   }
   for (const h of HARDWAYS) n += bets.hard?.[h] || 0;
   return n;
@@ -38,6 +41,9 @@ export function emptyBets(): OpenBets {
     come: 0,
     comeOn: {},
     comeOddsOn: {},
+    dc: 0,
+    dcOn: {},
+    dcOddsOn: {},
     hard: {},
   };
 }
@@ -222,6 +228,18 @@ export function placePays(box: Box, amount: number): number {
   return Math.floor((amount * 7) / 6);
 }
 
+/**
+ * Live-table Field pays checkbox.
+ * Unchecked keeps the standard 2x on 2 and 3x on 12.
+ * Checked pays 2x on both 2 and 12.
+ */
+export function liveTableFieldPays(bothDouble: boolean): {
+  fieldTwo: 2;
+  fieldTwelve: 2 | 3;
+} {
+  return bothDouble ? { fieldTwo: 2, fieldTwelve: 2 } : { fieldTwo: 2, fieldTwelve: 3 };
+}
+
 /** Profit on a winning field bet. Standard: 1x on 3/4/9/10/11, 2x on 2, 3x on 12. */
 export function fieldPays(total: Total, amount: number, table: TableRules): number {
   if (total === 2) return amount * table.fieldTwo;
@@ -315,6 +333,79 @@ function resolveCome(
   return delta;
 }
 
+/**
+ * Don't Come: flats always work. Lay odds win or lose only while the puck is on.
+ * Come-out 2 or 3 wins, 7 or 11 loses, 12 pushes. A box number is that bet's point.
+ * After it travels, 7 wins and the number loses.
+ */
+function resolveDc(
+  next: OpenBets,
+  dc: number,
+  rollTotal: Total,
+  oddsWorking: boolean,
+  marks: SettleMark[],
+): number {
+  let delta = 0;
+  const dcOn = { ...(next.dcOn ?? {}) };
+  const dcOddsOn = { ...(next.dcOddsOn ?? {}) };
+  if (rollTotal === 7) {
+    for (const n of BOXES) {
+      const flat = dcOn[n] ?? 0;
+      const odds = dcOddsOn[n] ?? 0;
+      if (flat) {
+        delta += flat;
+        note(marks, `dcOn:${n}`, "paid", flat, undefined, flat);
+      }
+      if (oddsWorking && odds) {
+        const pay = dontOddsPays(n, odds);
+        delta += pay;
+        note(marks, `dcOdds:${n}`, "paid", odds, undefined, pay);
+      }
+    }
+    next.dcOn = {};
+    next.dcOddsOn = {};
+  } else if (isBox(rollTotal)) {
+    const flat = dcOn[rollTotal] ?? 0;
+    const odds = dcOddsOn[rollTotal] ?? 0;
+    if (flat) {
+      delta -= flat;
+      note(marks, `dcOn:${rollTotal}`, "lost", flat);
+      if (oddsWorking && odds) {
+        delta -= odds;
+        note(marks, `dcOdds:${rollTotal}`, "lost", odds);
+      }
+      delete dcOn[rollTotal];
+      delete dcOddsOn[rollTotal];
+      next.dcOn = dcOn;
+      next.dcOddsOn = dcOddsOn;
+    }
+  }
+
+  if (dc) {
+    if (rollTotal === 7 || rollTotal === 11) {
+      delta -= dc;
+      note(marks, "dc", "lost", dc);
+      next.dc = 0;
+    } else if (rollTotal === 2 || rollTotal === 3) {
+      delta += dc;
+      note(marks, "dc", "paid", dc, undefined, dc);
+      next.dc = 0;
+    } else if (rollTotal === 12) {
+      next.dc = dc;
+    } else if (isBox(rollTotal)) {
+      next.dcOn = { ...(next.dcOn ?? {}) };
+      next.dcOn[rollTotal] = (next.dcOn[rollTotal] ?? 0) + dc;
+      note(marks, "dc", "moved", dc, `dcOn:${rollTotal}`);
+      next.dc = 0;
+    } else {
+      next.dc = 0;
+    }
+  } else {
+    next.dc = 0;
+  }
+  return delta;
+}
+
 /** Hardways on the layout. Off hardways are not on the layout, so they are skipped. */
 function resolveHard(next: OpenBets, roll: Roll, marks: SettleMark[]): number {
   let delta = 0;
@@ -361,9 +452,13 @@ export function settle(
     come: bets.come ?? 0,
     comeOn: { ...(bets.comeOn ?? {}) },
     comeOddsOn: { ...(bets.comeOddsOn ?? {}) },
+    dc: bets.dc ?? 0,
+    dcOn: { ...(bets.dcOn ?? {}) },
+    dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
   const come = bets.come ?? 0;
+  const dc = bets.dc ?? 0;
   const buyFront = buyVigIsUpFront(table);
   const layFront = layVigIsUpFront(table);
 
@@ -426,11 +521,13 @@ export function settle(
       }
     }
     delta += resolveCome(next, come, roll.total, false, marks);
+    delta += resolveDc(next, dc, roll.total, false, marks);
     return { bets: next, delta, call, marks };
   }
 
   const point = puck.point;
   delta += resolveCome(next, come, roll.total, true, marks);
+  delta += resolveDc(next, dc, roll.total, true, marks);
   if (call.pointMade) {
     const passWin = bets.pass;
     const oddsWin = passOddsPays(point, bets.passOdds);

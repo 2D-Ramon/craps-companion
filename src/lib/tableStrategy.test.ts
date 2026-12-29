@@ -8,6 +8,8 @@ import {
 test("table strategy query pre-selects a valid built-in id", () => {
   assert.equal(tableStrategyFromQuery("track"), "track");
   assert.equal(tableStrategyFromQuery("dont-pass"), "dont-pass");
+  assert.equal(tableStrategyFromQuery("three-point-dolly"), "three-point-dolly");
+  assert.equal(tableStrategyFromQuery("three-point-molly"), "three-point-molly");
   assert.equal(tableStrategyFromQuery(["track"]), "track");
 });
 

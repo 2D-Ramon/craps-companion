@@ -14,6 +14,7 @@ export function coachLine(session: Session, custom: CustomStrategy | null): stri
   if (b.dontOdds) bits.push(`lay odds $${Math.round(b.dontOdds)}`);
   if (b.field) bits.push(`Field $${Math.round(b.field)}`);
   if (b.come) bits.push(`Come $${Math.round(b.come)}`);
+  if (b.dc) bits.push(`Don't Come $${Math.round(b.dc)}`);
   for (const n of BOXES) {
     const comeFlat = b.comeOn?.[n];
     if (comeFlat) {
@@ -22,6 +23,15 @@ export function coachLine(session: Session, custom: CustomStrategy | null): stri
         odds && session.puck.on
           ? `come ${n} $${Math.round(comeFlat)} + odds $${Math.round(odds)}`
           : `come ${n} $${Math.round(comeFlat)} odds off`,
+      );
+    }
+    const dcFlat = b.dcOn?.[n];
+    if (dcFlat) {
+      const odds = b.dcOddsOn?.[n] ?? 0;
+      bits.push(
+        odds && session.puck.on
+          ? `don't come ${n} $${Math.round(dcFlat)} + lay odds $${Math.round(odds)}`
+          : `don't come ${n} $${Math.round(dcFlat)} odds off`,
       );
     }
     if (b.place[n]) bits.push(`place ${n} $${Math.round(b.place[n]!)}`);

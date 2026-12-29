@@ -5,13 +5,14 @@ import { migrateCustom } from "./strategyEngine";
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const HARDWAYS: HardWay[] = [4, 6, 8, 10];
 
-/** Spots the live engine can hold. Don't come is still not one of them. */
+/** Spots the live engine can hold. */
 export const LAYOUT_SPOTS: readonly string[] = [
   "pass",
   "passOdds",
   "dont",
   "dontOdds",
   "come",
+  "dc",
   "field",
   ...BOXES.flatMap((n) => [
     `place:${n}`,
@@ -19,6 +20,8 @@ export const LAYOUT_SPOTS: readonly string[] = [
     `lay:${n}`,
     `comeOn:${n}`,
     `comeOdds:${n}`,
+    `dcOn:${n}`,
+    `dcOdds:${n}`,
   ]),
   ...HARDWAYS.map((n) => `hard:${n}`),
 ];
@@ -37,6 +40,8 @@ export function spotAmount(bets: OpenBets, spot: string): number {
       return bets.dontOdds || 0;
     case "come":
       return bets.come || 0;
+    case "dc":
+      return bets.dc || 0;
     case "field":
       return bets.field || 0;
     default: {
@@ -47,6 +52,8 @@ export function spotAmount(bets: OpenBets, spot: string): number {
       if (kind === "lay") return bets.lay?.[n] || 0;
       if (kind === "comeOn") return bets.comeOn?.[n] || 0;
       if (kind === "comeOdds") return bets.comeOddsOn?.[n] || 0;
+      if (kind === "dcOn") return bets.dcOn?.[n] || 0;
+      if (kind === "dcOdds") return bets.dcOddsOn?.[n] || 0;
       if (kind === "hard") return bets.hard?.[n as HardWay] || 0;
       return 0;
     }
@@ -66,6 +73,9 @@ export function snapshotBets(bets: OpenBets): OpenBets {
     come: bets.come || 0,
     comeOn: { ...(bets.comeOn || {}) },
     comeOddsOn: { ...(bets.comeOddsOn || {}) },
+    dc: bets.dc || 0,
+    dcOn: { ...(bets.dcOn || {}) },
+    dcOddsOn: { ...(bets.dcOddsOn || {}) },
     hard: { ...(bets.hard || {}) },
   };
 }
@@ -82,6 +92,8 @@ export function spotLabel(spot: string): string {
       return "Lay odds";
     case "come":
       return "Come";
+    case "dc":
+      return "Don't Come";
     case "field":
       return "Field";
     default: {
@@ -91,6 +103,8 @@ export function spotLabel(spot: string): string {
       if (kind === "lay") return `Lay ${raw}`;
       if (kind === "comeOn") return `Come ${raw}`;
       if (kind === "comeOdds") return `Come odds ${raw}`;
+      if (kind === "dcOn") return `Don't Come ${raw}`;
+      if (kind === "dcOdds") return `Don't Come odds ${raw}`;
       if (kind === "hard") return `Hard ${raw}`;
       return spot;
     }
@@ -245,6 +259,7 @@ export function layoutSummary(bets: OpenBets, puck: Puck): string {
   if (bets.dont) bits.push(`Don't $${Math.round(bets.dont)}`);
   if (bets.dontOdds) bits.push(`lay odds $${Math.round(bets.dontOdds)}`);
   if (bets.come) bits.push(`Come $${Math.round(bets.come)}`);
+  if (bets.dc) bits.push(`Don't Come $${Math.round(bets.dc)}`);
   for (const n of BOXES) {
     if (bets.place?.[n]) bits.push(`Place ${n} $${Math.round(bets.place[n])}`);
     if (bets.buy?.[n]) bits.push(`Buy ${n} $${Math.round(bets.buy[n])}`);
@@ -253,6 +268,10 @@ export function layoutSummary(bets: OpenBets, puck: Puck): string {
     if (comeFlat) bits.push(`Come ${n} $${Math.round(comeFlat)}`);
     const comeOdds = bets.comeOddsOn?.[n] ?? 0;
     if (comeOdds) bits.push(`odds ${n} $${Math.round(comeOdds)}`);
+    const dcFlat = bets.dcOn?.[n] ?? 0;
+    if (dcFlat) bits.push(`Don't Come ${n} $${Math.round(dcFlat)}`);
+    const dcOdds = bets.dcOddsOn?.[n] ?? 0;
+    if (dcOdds) bits.push(`lay odds ${n} $${Math.round(dcOdds)}`);
   }
   for (const n of HARDWAYS) {
     if (bets.hard?.[n]) bits.push(`Hard ${n} $${Math.round(bets.hard[n])}`);

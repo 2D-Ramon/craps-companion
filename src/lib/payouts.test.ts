@@ -6,9 +6,11 @@ import {
   buyVig,
   buyVigIsUpFront,
   emptyBets,
+  fieldPays,
   layPays,
   layVig,
   layVigIsUpFront,
+  liveTableFieldPays,
   settle,
   tableRulesWithVigs,
   upFrontVigCharge,
@@ -198,4 +200,41 @@ test("replay and History honor mixed Buy/Lay vigs and legacy vigUpFront", () => 
   });
   assert.equal(oldWin.pnl, 39);
   assert.equal(simulateOnRolls(custom.id, legacyWin, rolls, custom).pnl, 39);
+});
+
+test("unchecked Field pays keep 2x on 2 and 3x on 12", () => {
+  const unchecked = table(liveTableFieldPays(false));
+  assert.equal(unchecked.fieldTwo, 2);
+  assert.equal(unchecked.fieldTwelve, 3);
+  assert.equal(fieldPays(2, 10, unchecked), 20);
+  assert.equal(fieldPays(12, 10, unchecked), 30);
+  assert.equal(fieldPays(3, 10, unchecked), 10);
+
+  const bets = emptyBets();
+  bets.field = 10;
+  assert.equal(settle(bets, { on: false }, roll(2), unchecked).delta, 20);
+  assert.equal(settle(bets, { on: false }, roll(12), unchecked).delta, 30);
+});
+
+test("checked Field pays 2x on 2 and 2x on 12", () => {
+  const checked = table(liveTableFieldPays(true));
+  assert.equal(checked.fieldTwo, 2);
+  assert.equal(checked.fieldTwelve, 2);
+  assert.equal(fieldPays(2, 10, checked), 20);
+  assert.equal(fieldPays(12, 10, checked), 20);
+  assert.equal(fieldPays(11, 10, checked), 10);
+
+  const bets = emptyBets();
+  bets.field = 10;
+  assert.equal(settle(bets, { on: false }, roll(2), checked).delta, 20);
+  assert.equal(settle(bets, { on: false }, roll(12), checked).delta, 20);
+});
+
+test("saved high-field 3x/4x and standard 2x/3x still pay from stored multipliers", () => {
+  const high = table({ fieldTwo: 3, fieldTwelve: 4 });
+  const standard = table({ fieldTwo: 2, fieldTwelve: 3 });
+  assert.equal(fieldPays(2, 10, high), 30);
+  assert.equal(fieldPays(12, 10, high), 40);
+  assert.equal(fieldPays(2, 10, standard), 20);
+  assert.equal(fieldPays(12, 10, standard), 30);
 });

@@ -211,6 +211,14 @@ export function StrategyFelt({
                       cues={cues}
                       ghosts={ghosts}
                     />
+                    <Money spot={`dcOn:${n}`} amount={bets.dcOn?.[n] || 0} tag="DC" cues={cues} ghosts={ghosts} />
+                    <Money
+                      spot={`dcOdds:${n}`}
+                      amount={bets.dcOddsOn?.[n] || 0}
+                      tag="LO"
+                      cues={cues}
+                      ghosts={ghosts}
+                    />
                   </span>
                 </div>
               );
@@ -261,13 +269,14 @@ export function StrategyFelt({
             </div>
 
             <div className="sf-side">
-              <div className="sf-dc" title="Don't come is not in the live strategy engine">
+              <div className="sf-dc" title="Don't Come">
                 {!puck.on ? <PuckDisc on={false} /> : null}
                 <span>
                   Don&apos;t
                   <br />
                   Come
                 </span>
+                <Money spot="dc" amount={bets.dc || 0} cues={cues} ghosts={ghosts} />
               </div>
               <div className="sf-hard" title="Hard ways">
                 {HARDWAYS.map((n) => {
