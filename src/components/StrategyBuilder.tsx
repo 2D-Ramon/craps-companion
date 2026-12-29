@@ -27,13 +27,18 @@ import {
 } from "@/lib/pointGroups";
 import {
   EMPTY_NUMBERS_WARNING,
+  EMPTY_PAIR_AMOUNTS_WARNING,
   EMPTY_PUT_UP_WARNING,
   PUT_UP_QUICK,
   actionBoxes,
   addPutUpBet,
   isNumberedTarget,
+  lineSideOf,
   numberedTargetMissingNumbers,
   numbersForTarget,
+  oddsAdjustOf,
+  pairAmountsMissing,
+  pointBetKindOf,
   putUpBetLabel,
   putUpBetsFromAction,
   putUpMissingBets,
@@ -137,10 +142,14 @@ function PairOddsInput({
   label,
   value,
   onCommit,
+  ariaLabel,
+  placeholder = "None",
 }: {
   label: string;
   value?: number;
   onCommit: (n: number | undefined) => void;
+  ariaLabel?: string;
+  placeholder?: string;
 }) {
   const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
   const [focused, setFocused] = useState(false);
@@ -157,8 +166,8 @@ function PairOddsInput({
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="None"
-          aria-label={`${label} odds dollars, blank or 0 for no odds`}
+          placeholder={placeholder}
+          aria-label={ariaLabel ?? `${label} odds dollars, blank or 0 for no odds`}
           value={shown}
           onPointerDown={(e) => e.stopPropagation()}
           onFocus={() => {
@@ -1527,6 +1536,150 @@ function PutUpDoEditor({
   );
 }
 
+function setActionPairAmount(
+  action: StrategyAction,
+  pair: OddsPair,
+  amount: number | undefined,
+): StrategyAction {
+  return { ...action, amountsByPair: setPairAmount(action.amountsByPair, pair, amount) };
+}
+
+function PairAmountBoxes({
+  action,
+  kindLabel,
+  onChange,
+}: {
+  action: StrategyAction;
+  kindLabel: string;
+  onChange: (action: StrategyAction) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="sb-pair-grid">
+        {ODDS_PAIRS.map((pair) => (
+          <PairOddsInput
+            key={`${action.kind}-${pair.key}`}
+            label={pair.label}
+            value={action.amountsByPair?.[pair.key]}
+            placeholder="None"
+            ariaLabel={`${pair.label} ${kindLabel} dollars, blank or 0 for nothing`}
+            onCommit={(n) => onChange(setActionPairAmount(action, pair.key, n))}
+          />
+        ))}
+      </div>
+      <p className="text-xs text-muted">Blank or 0 means nothing happens on that point pair.</p>
+    </div>
+  );
+}
+
+function PointOddsDoEditor({
+  action,
+  onChange,
+}: {
+  action: StrategyAction;
+  onChange: (action: StrategyAction) => void;
+}) {
+  const side = lineSideOf(action);
+  const adjust = oddsAdjustOf(action);
+  return (
+    <div className="sb-do">
+      <p className="sb-step">Which line</p>
+      <div className="sb-hits-modes" role="group" aria-label="Odds line">
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={side === "pass"}
+          onClick={() => onChange({ ...action, kind: "pointOdds", target: "pass", lineSide: "pass" })}
+        >
+          Pass line
+        </button>
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={side === "dontPass"}
+          onClick={() =>
+            onChange({ ...action, kind: "pointOdds", target: "dont", lineSide: "dontPass" })
+          }
+        >
+          Don&apos;t pass
+        </button>
+      </div>
+      <p className="sb-step">Amount</p>
+      <div className="sb-hits-modes" role="group" aria-label="Odds amount change">
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={adjust === "set"}
+          onClick={() => onChange({ ...action, kind: "pointOdds", oddsAdjust: "set" })}
+        >
+          Set odds to
+        </button>
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={adjust === "add"}
+          onClick={() => onChange({ ...action, kind: "pointOdds", oddsAdjust: "add" })}
+        >
+          Add odds
+        </button>
+      </div>
+      <p className="sb-step">Odds by point</p>
+      <PairAmountBoxes action={action} kindLabel="odds" onChange={onChange} />
+      {pairAmountsMissing(action) && (
+        <p className="sb-warn" role="alert">
+          {EMPTY_PAIR_AMOUNTS_WARNING}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function BetPointDoEditor({
+  action,
+  onChange,
+}: {
+  action: StrategyAction;
+  onChange: (action: StrategyAction) => void;
+}) {
+  const kind = pointBetKindOf(action);
+  return (
+    <div className="sb-do">
+      <p className="sb-step">Bet type</p>
+      <div className="sb-hits-modes" role="group" aria-label="Point bet type">
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={kind === "place"}
+          onClick={() =>
+            onChange({ ...action, kind: "betPoint", target: "place", pointBetKind: "place" })
+          }
+        >
+          Place
+        </button>
+        <button
+          type="button"
+          className="sb-type"
+          aria-pressed={kind === "buy"}
+          onClick={() => onChange({ ...action, kind: "betPoint", target: "buy", pointBetKind: "buy" })}
+        >
+          Buy
+        </button>
+      </div>
+      <p className="sb-step">Amount by point</p>
+      <PairAmountBoxes
+        action={action}
+        kindLabel={kind === "buy" ? "buy" : "place"}
+        onChange={onChange}
+      />
+      {pairAmountsMissing(action) && (
+        <p className="sb-warn" role="alert">
+          {EMPTY_PAIR_AMOUNTS_WARNING}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function TargetedDoEditor({
   action,
   onChange,
@@ -1782,7 +1935,16 @@ function RuleRow({
               onChange={(next) => patchAction(index, next)}
             />
           )}
-          {action.kind !== "reset" && action.kind !== "putUp" && (
+          {action.kind === "pointOdds" && (
+            <PointOddsDoEditor action={action} onChange={(next) => patchAction(index, next)} />
+          )}
+          {action.kind === "betPoint" && (
+            <BetPointDoEditor action={action} onChange={(next) => patchAction(index, next)} />
+          )}
+          {action.kind !== "reset" &&
+            action.kind !== "putUp" &&
+            action.kind !== "pointOdds" &&
+            action.kind !== "betPoint" && (
             <TargetedDoEditor
               action={action}
               onChange={(next) => patchAction(index, next)}

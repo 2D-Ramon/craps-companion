@@ -5,7 +5,15 @@ import {
   parseInstructions,
 } from "@/lib/parseStrategy";
 import { cleanPutUpBets, withRuleActions } from "@/lib/ruleActions";
-import { cleanHitsCountOnly, cleanHitsMode, cleanOddsByPoint, cleanOnPoints, rid, startBet } from "@/lib/strategyEngine";
+import {
+  cleanAction,
+  cleanHitsCountOnly,
+  cleanHitsMode,
+  cleanOddsByPoint,
+  cleanOnPoints,
+  rid,
+  startBet,
+} from "@/lib/strategyEngine";
 import type { Box, StartBet, StrategyRule } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -37,12 +45,14 @@ when.number: the first of those, or the roll total for "if 11 rolls"
 when.hits: N for hitsCount. "twice" and "the second hit" are 2. "three hits" is 3.
 when.hitsMode: total | each. "a total of 4 times", "4 hits total", and "4 total hits" are total. "each", "apiece", and "separately" are each. Omit hitsMode when they did not say.
 when.hitsCountOnly: bet | any. "on numbers I have bets on" and "only my bets" are bet. "any of" and "whether or not I have a bet" are any. Omit when they did not say. Missing acts as bet.
-action.kind: press | powerPress | regress | decrease | takeDown | putUp | reset
+action.kind: press | powerPress | regress | decrease | takeDown | putUp | pointOdds | betPoint | reset
 Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
 action.target: pass | dont | field | place | buy | lay | come | hard | this | all
 Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
 action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
+pointOdds: "odds on the point" or "odds behind the point". amountsByPair uses keys "4/10", "5/9", and "6/8". "put $30 odds on 4 and 10 and $15 on 5 and 9 behind the point" is pointOdds with amountsByPair {"4/10":30,"5/9":15} and no come-out Pass bet. Pair names may be "4 and 10", "4/10", "4-10", or "6 and 8", in any order. A single dollar amount with no pairs fills all three pairs. "lay $40 odds on 4 and 10 and $30 on 6 and 8 behind the point" and "When the point is set, lay $40 odds on 4 and 10 and $30 on 6 and 8" are Don't Pass pointOdds. "Don't pass $10 with lay odds $40 on 4 and 10 and $24 on 6 and 8" is a Don't Pass line bet with oddsByPoint, not a rule. Lay odds or odds become pointOdds only with "behind the point", "on the point", or a point When such as "when the point is set". A hit trigger such as "If 6 hits" is not a point When. Bare "lay $40 odds on 4 and 10 and $30 on 6 and 8" is Lay 4 $40, Lay 10 $40, Lay 6 $30, and Lay 8 $30, never a Pass bet. "Lay odds $20 on 4" is Lay 4 $20. "If 6 hits, lay $40 odds on 4" is Lay 4 and Lay 6. lineSide is pass or dontPass. oddsAdjust is set or add. Missing oddsAdjust means set to. A missing or 0 pair does nothing on those points. Never turn these pair numbers into Place, Buy, or Lay bets, and never add a Pass bet unless they also said pass line.
+betPoint: "place the point" or "buy the point". pointBetKind is place or buy. amountsByPair uses the same pair keys. "place the point $10 on 4 and 10, $12 on 6 and 8" is Place betPoint with {"4/10":10,"6/8":12}. A single dollar amount with no pairs fills all three pairs. Never turn the current point into a numbered Place or Buy bet.
 If there is no single number, set target to field, pass, dont, come, all, or this so it matches a real choice.
 
 Iron Cross = place 5,6,8 + field on point.
@@ -111,6 +121,10 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
         ...rule.action,
         dollars: rule.action.dollars ?? match.action.dollars,
         bets: rule.action.bets ?? match.action.bets,
+        amountsByPair: rule.action.amountsByPair ?? match.action.amountsByPair,
+        lineSide: rule.action.lineSide ?? match.action.lineSide,
+        pointBetKind: rule.action.pointBetKind ?? match.action.pointBetKind,
+        oddsAdjust: rule.action.oddsAdjust ?? match.action.oddsAdjust,
       },
     };
     if (rule.actions?.length) return withRuleActions(next, rule.actions);
@@ -121,7 +135,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
 
 function hydrateAction(raw: unknown): StrategyRule["action"] {
   const action = (raw ?? {}) as Record<string, unknown>;
-  return {
+  return cleanAction({
     kind: (action.kind as StrategyRule["action"]["kind"]) || "press",
     target: (action.target as StrategyRule["action"]["target"]) || "place",
     number: action.number != null ? (Number(action.number) as Box) : undefined,
@@ -139,7 +153,13 @@ function hydrateAction(raw: unknown): StrategyRule["action"] {
       (action.kind as StrategyRule["action"]["kind"]) === "putUp" && Array.isArray(action.bets)
         ? cleanPutUpBets(action.bets)
         : undefined,
-  };
+    amountsByPair:
+      action.amountsByPair != null ? (action.amountsByPair as StrategyRule["action"]["amountsByPair"]) : undefined,
+    lineSide: action.lineSide === "dontPass" || action.lineSide === "pass" ? action.lineSide : undefined,
+    pointBetKind:
+      action.pointBetKind === "buy" || action.pointBetKind === "place" ? action.pointBetKind : undefined,
+    oddsAdjust: action.oddsAdjust === "add" || action.oddsAdjust === "set" ? action.oddsAdjust : undefined,
+  });
 }
 
 function hydrateRules(raw: unknown): StrategyRule[] {
@@ -192,7 +212,12 @@ export async function POST(req: Request) {
 
   const fallback = parseInstructions(instructions);
   const key = process.env.XAI_API_KEY;
-  if (!key) {
+  const localPointDo = fallback.rules.some((rule) =>
+    [rule.action, ...(rule.actions ?? [])].some((action) => action.kind === "pointOdds" || action.kind === "betPoint"),
+  );
+  const localByPoint = [...fallback.comeout, ...fallback.point].some((bet) => bet.oddsByPoint);
+  const localLayOdds = instructions.some((clip) => /\blay\b/i.test(clip) && /\bodds\b/i.test(clip));
+  if (!key || ((localPointDo || localByPoint || localLayOdds) && fallback.unparsed.length === 0)) {
     return NextResponse.json({ ...fallback, source: "local" });
   }
 

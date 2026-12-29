@@ -20,6 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
+import { cleanAmountsByPair, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -268,6 +269,121 @@ function splitClauses(t: string): string[] {
 }
 
 type ActKind = StrategyAction["kind"] | "unsupported";
+
+function pointWhenClause(t: string): boolean {
+  return (
+    /\b(?:when|while)\s+(?:the\s+)?point\s+is\s+(?:set|on|established)\b/.test(t) ||
+    /\bwhen\s+(?:the\s+)?point\s+is\s+set\b/.test(t) ||
+    /\bpoint\s+(?:is\s+)?set\b/.test(t)
+  );
+}
+
+function pointOddsAnchored(t: string): boolean {
+  if (/\b(?:behind|on)\s+(?:the\s+)?point\b/.test(t)) return true;
+  if (!pointWhenClause(t)) return false;
+  // A line bet that only names its own odds stays a line bet, even next to a When.
+  if (/\b(?:pass\s+line|don't\s+pass|dont\s+pass|come\s+bets?)\b/.test(t) && !/\b(?:put|lay)\b/.test(t)) {
+    return false;
+  }
+  return /\blay\b/.test(t) || /\bput\b/.test(t) || /\bodds\b/.test(t);
+}
+
+function bareLayOdds(t: string): boolean {
+  return /\blay\b/.test(t) && /\bodds\b/.test(t) && !pointDoKind(t) && !/\b(?:don't|dont)\s+pass\b|\bpass\s+line\b|\bpass\b/.test(t);
+}
+
+/** Dollar amount named beside a lay-odds box or pair, including "$40 odds on 4 and 10". */
+function layOddsDollars(tagged: string, box: Box): number | undefined {
+  const pair = oddsPairFor(box);
+  const pairSrc = `(${PAIR_SRC})`;
+  const patterns = [
+    new RegExp(`«(\\d+)»\\s*odds\\s+on\\s+(?:the\\s+)?${pairSrc}`, "gi"),
+    new RegExp(`\\bodds\\s*«(\\d+)»\\s*on\\s+(?:the\\s+)?${pairSrc}`, "gi"),
+    new RegExp(`«(\\d+)»\\s+on\\s+(?:the\\s+)?${pairSrc}`, "gi"),
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(tagged))) {
+      if (pairFromPhrase(m[2] ?? "") === pair) {
+        const n = Number(m[1]);
+        if (n > 0) return n;
+      }
+    }
+  }
+  const single = tagged.match(new RegExp(`(?:«(\\d+)»\\s*odds|\\bodds\\s*«(\\d+)»)\\s*on\\s+(?:the\\s+)?(?:${box}|${wordForBox(box)})\\b`, "i"));
+  if (single) {
+    const n = Number(single[1] || single[2]);
+    if (n > 0) return n;
+  }
+  return undefined;
+}
+
+function wordForBox(box: Box): string {
+  return ({ 4: "four", 5: "five", 6: "six", 8: "eight", 9: "nine", 10: "ten" } as Record<Box, string>)[box];
+}
+
+function pointDoKind(t: string): "pointOdds" | "betPoint" | null {
+  if (/\bodds\b/.test(t) && pointOddsAnchored(t)) return "pointOdds";
+  if (/\bplace\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
+  if (/\bbuy\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
+  return null;
+}
+
+function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefined {
+  const found: OddsByPoint = {};
+  const pair = `(${PAIR_SRC})`;
+  const patterns = [
+    new RegExp(`«(\\d+)»\\s*(?:odds\\s+)?(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi"),
+    new RegExp(`\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s*(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi"),
+  ];
+  for (const named of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = named.exec(tagged))) {
+      rememberPair(found, pairFromPhrase(m[2] ?? ""), Number(m[1] ?? 0));
+    }
+  }
+  if (Object.keys(found).length) return cleanAmountsByPair(found);
+  if (loose.length === 1 && loose[0]! > 0) {
+    const n = Math.round(loose[0]!);
+    return { "4/10": n, "5/9": n, "6/8": n };
+  }
+  return undefined;
+}
+
+function pointDoAction(tagged: string, body: string, loose: number[]): StrategyAction | null {
+  const kind = pointDoKind(body) ?? pointDoKind(tagged);
+  if (!kind) return null;
+  const amountsByPair = pointDoAmounts(tagged, loose);
+  if (kind === "pointOdds") {
+    const dont =
+      (/\b(?:don't|dont)\b/.test(body) && /\bpass\b/.test(body)) ||
+      (/\blay\b/.test(tagged) && /\bodds\b/.test(tagged));
+    const add = /\b(?:add|more|raise|increase)\b/.test(body);
+    return defaultPointOddsAction({
+      lineSide: dont ? "dontPass" : "pass",
+      amountsByPair,
+      oddsAdjust: add ? "add" : "set",
+    });
+  }
+  return defaultBetPointAction({
+    pointBetKind: /\bbuy\b/.test(body) || /\bbuy\b/.test(tagged) ? "buy" : "place",
+    amountsByPair,
+  });
+}
+
+function stripPointDoPhrases(t: string): string {
+  const pair = `(?:${PAIR_SRC})`;
+  return t
+    .replace(/\b(?:put\s+)?(?:«\d+»\s*)?odds(?:\s+of)?(?:\s*«\d+»)?\s+(?:behind|on)\s+(?:the\s+)?point\b/gi, " ")
+    .replace(/\blay\s+(?:«\d+»\s*)?odds\b/gi, " ")
+    .replace(/\b(?:place|buy)\s+(?:the\s+)?point(?:\s+number)?\b/gi, " ")
+    .replace(new RegExp(`«\\d+»\\s*(?:odds\\s+)?(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi"), " ")
+    .replace(new RegExp(`\\b${pair}\\b`, "gi"), " ")
+    .replace(/«\d+»/g, " ")
+    .replace(/\b(?:behind|on)\s+(?:the\s+)?point\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function actionKind(t: string): ActKind | null {
   const real = /\b(power\s*press|press|increase|regress|decrease|take|pull|put\s+|reset)\b/.test(t);
@@ -639,12 +755,12 @@ function oddsDollarsIn(tagged: string): number | undefined {
 }
 
 const PAIR_SRC = [
-  "(?:4|four)\\s*(?:/|and|&)\\s*(?:10|ten)",
-  "(?:10|ten)\\s*(?:/|and|&)\\s*(?:4|four)",
-  "(?:5|five)\\s*(?:/|and|&)\\s*(?:9|nine)",
-  "(?:9|nine)\\s*(?:/|and|&)\\s*(?:5|five)",
-  "(?:6|six)\\s*(?:/|and|&)\\s*(?:8|eight)",
-  "(?:8|eight)\\s*(?:/|and|&)\\s*(?:6|six)",
+  "(?:4|four)\\s*(?:/|-|and|&)\\s*(?:10|ten)",
+  "(?:10|ten)\\s*(?:/|-|and|&)\\s*(?:4|four)",
+  "(?:5|five)\\s*(?:/|-|and|&)\\s*(?:9|nine)",
+  "(?:9|nine)\\s*(?:/|-|and|&)\\s*(?:5|five)",
+  "(?:6|six)\\s*(?:/|-|and|&)\\s*(?:8|eight)",
+  "(?:8|eight)\\s*(?:/|-|and|&)\\s*(?:6|six)",
 ].join("|");
 
 function pairFromPhrase(text: string): OddsPair | null {
@@ -670,7 +786,7 @@ export function extractByPointOdds(tagged: string): { rest: string; oddsByPoint:
   const pair = `(${PAIR_SRC})`;
   const found: OddsByPoint = {};
   const run = new RegExp(
-    `(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}(?:\\s*,\\s*«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair})*`,
+    `(?:«(\\d+)»\\s*odds\\s+on|\\bodds(?:\\s+of)?\\s*«(\\d+)»\\s+on)\\s*(?:the\\s+)?${pair}(?:\\s*(?:,\\s*and|,|and)\\s*«(\\d+)»\\s+on\\s+(?:the\\s+)?${pair})*`,
     "gi",
   );
   const rest = tagged.replace(run, (all) => {
@@ -818,7 +934,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
   for (const clause of splitClauses(text)) {
     const tagged = tagAmounts(clause, amounts, cursor);
     const display = tagged.replace(/«(\d+)»/g, (_a, n: string) => `$${n}`);
-    const clauseOdds = extractByPointOdds(tagged);
+    const pointDoClause = Boolean(pointDoKind(tagged));
+    const layOddsFallback = bareLayOdds(tagged);
+    const clauseOdds =
+      pointDoClause || layOddsFallback ? { rest: tagged, oddsByPoint: null } : extractByPointOdds(tagged);
     const spokenOdds = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
     const scoped = extractPointScope(spokenOdds);
     const spoken = scoped.points ? scoped.rest : spokenOdds;
@@ -832,7 +951,9 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     if (explicit) carried = explicit;
     else if (hasPointLanguage(body) || scoped.points) carried = phase;
 
-    const split = splitBetAndRule(body);
+    const pointDo = pointDoAction(tagged, body, bound.loose);
+    const spokenBets = pointDo ? stripPointDoPhrases(body) : body;
+    const split = splitBetAndRule(pointDo ? spokenBets : body);
     const scopedAct = scoped.points ? actionKind(body) : null;
     const scopedAction =
       Boolean(scoped.points) &&
@@ -841,7 +962,7 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       !hasTrigger(body) &&
       !hasRollTrigger(body);
     const onPoints = scoped.points ?? undefined;
-    const betText = scopedAction ? "" : split.rule ? split.bet : body;
+    const betText = scopedAction ? "" : split.rule ? split.bet : spokenBets;
     const workingComeout = has(body, /\bworking\b/) && has(body, /\bcome\s*out\b/);
     let madeBet = false;
     let madeRule = false;
@@ -872,7 +993,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           : [4, 10]
       : [];
     const laySource = boxesIn(withoutHardPhrases(betText));
-    const layNums: Box[] = has(betText, /\blay\b/) ? (laySource.length ? laySource : [...BOXES]) : [];
+    const laySaid =
+      layOddsFallback ||
+      (has(betText, /\blay\b/) && !has(betText, /\blay\s+odds\b/) && !has(tagged, /\blay\s+odds\b/));
+    const layNums: Box[] = laySaid ? (laySource.length ? laySource : [...BOXES]) : [];
     const clauseField = has(betText, /\bfield\b/) || has(betText, /\biron\s*cross\b/);
     const dark = has(betText, /\b(don't\s+pass|dont\s+pass|dark\s+side)\b/);
     const right =
@@ -928,10 +1052,11 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       madeBet = true;
     }
     for (const n of layNums) {
+      const pairDollars = layOddsFallback && !hasTrigger(tagged) ? layOddsDollars(tagged, n) : undefined;
       pushBet(dest, "lay", phase, {
         number: n,
         workingComeout,
-        dollars: booked(money, "lay", n),
+        dollars: booked(money, "lay", n) ?? pairDollars,
         onPoints,
       });
       madeBet = true;
@@ -977,7 +1102,21 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       }
     }
 
-    if (split.unsupported && split.rule && !scopedAction) {
+    if (pointDo) {
+      const when = hasTrigger(body)
+        ? buildWhen(body, [])
+        : scoped.points
+          ? { kind: "pointOn" as const, onlyOnPoints: scoped.points ?? undefined }
+          : { kind: "pointSet" as const };
+      if (scoped.points && when.kind !== "pointSet") when.onlyOnPoints = scoped.points;
+      rules.push({
+        id: rid(),
+        when,
+        action: pointDo,
+        note: raw.trim(),
+      });
+      madeRule = true;
+    } else if (split.unsupported && split.rule && !scopedAction) {
       unparsed.push(displayOf(split.rule, display));
     } else if (split.rule || scopedAction) {
       const ruleText = scopedAction ? body : split.rule ?? body;
