@@ -1064,7 +1064,11 @@ function comePoints(bets: OpenBets): number {
   return BOXES.reduce((n, box) => n + ((bets.comeOn?.[box] ?? 0) > 0 ? 1 : 0), 0);
 }
 
-/** Pass and Don't Pass odds follow the custom plan while the point is on. */
+/**
+ * Pass and Don't Pass odds follow the custom plan while the point is on.
+ * A line with odds off does not take plan odds, and it also leaves odds
+ * already on the layout. A rule may have put those odds up on an earlier roll.
+ */
 function maintainLineOdds(
   next: OpenBets,
   m: CustomStrategy,
@@ -1075,8 +1079,7 @@ function maintainLineOdds(
   let left = cash;
   const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true, kind: "pass" as const } : undefined);
   if (next.pass) {
-    if (!passBet?.odds) next.passOdds = 0;
-    else if (!(next.passOdds > 0)) {
+    if (passBet?.odds && !(next.passOdds > 0)) {
       next.passOdds = oddsStake(passBet, next.pass, point, table, left);
       if (left != null) left = Math.max(0, left - next.passOdds);
     }
@@ -1085,8 +1088,7 @@ function maintainLineOdds(
   }
   const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true, kind: "dont" as const } : undefined);
   if (next.dont) {
-    if (!dontBet?.odds) next.dontOdds = 0;
-    else if (!(next.dontOdds > 0)) {
+    if (dontBet?.odds && !(next.dontOdds > 0)) {
       next.dontOdds = oddsStake(dontBet, next.dont, point, table, left);
       if (left != null) left = Math.max(0, left - next.dontOdds);
     }

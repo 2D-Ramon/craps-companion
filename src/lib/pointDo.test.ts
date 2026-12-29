@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { replayTable } from "./lastRoll";
 import { parseStrategyText } from "./parseStrategy";
-import { buyVig, maxOddsAmount, workingAmount } from "./payouts";
+import { buyVig, dontOddsPays, maxOddsAmount, passOddsPays, workingAmount } from "./payouts";
 import { draftFromCustom } from "./parseStrategy";
 import {
   EMPTY_PAIR_AMOUNTS_SAVE_ERROR,
@@ -636,6 +636,101 @@ test("parser maps odds behind the point, place the point, and buy the point", ()
   const buy = parseStrategyText("When the point is on, buy the point $20");
   assert.equal(buy.rules[0]?.action.kind, "betPoint");
   assert.equal(buy.rules[0]?.action.pointBetKind, "buy");
+});
+
+test("rule odds stay up across later rolls when the line bet has odds off", () => {
+  const passSet = plan({
+    id: "custom-rule-odds-pass-set",
+    name: "Pass set odds stay",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "6/8": 20 },
+      }),
+    ],
+  });
+  assert.equal(play(passSet, [roll(6)]).bets.passOdds, 20);
+  assert.equal(play(passSet, [roll(6), roll(9)]).bets.passOdds, 20);
+  const passSeven = play(passSet, [roll(6), roll(9), roll(7)]);
+  assert.equal(passSeven.pnl, -30);
+  assert.equal(passSeven.bets.passOdds, 0);
+  const passMade = play(passSet, [roll(6), roll(9), roll(6)]);
+  assert.equal(passMade.lastNet, 10 + passOddsPays(6, 20));
+  assert.equal(passMade.bets.passOdds, 0);
+
+  const passAdd = plan({
+    ...passSet,
+    id: "custom-rule-odds-pass-add",
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "add",
+        amountsByPair: { "6/8": 20 },
+      }),
+    ],
+  });
+  assert.equal(play(passAdd, [roll(6)]).bets.passOdds, 20);
+  assert.equal(play(passAdd, [roll(6), roll(9)]).bets.passOdds, 20);
+  assert.equal(play(passAdd, [roll(6), roll(9), roll(7)]).pnl, -30);
+  assert.equal(play(passAdd, [roll(6), roll(9), roll(6)]).lastNet, 10 + passOddsPays(6, 20));
+
+  const dontSet = plan({
+    id: "custom-rule-odds-dont-set",
+    name: "Don't set odds stay",
+    comeout: [bet({ kind: "dont", phase: "comeout", dollars: 10, odds: false })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "dont",
+        lineSide: "dontPass",
+        oddsAdjust: "set",
+        amountsByPair: { "6/8": 20 },
+      }),
+    ],
+  });
+  assert.equal(play(dontSet, [roll(6)]).bets.dontOdds, 20);
+  assert.equal(play(dontSet, [roll(6), roll(9)]).bets.dontOdds, 20);
+  const dontSeven = play(dontSet, [roll(6), roll(9), roll(7)]);
+  assert.equal(dontSeven.lastNet, 10 + dontOddsPays(6, 20));
+  assert.equal(dontSeven.bets.dontOdds, 0);
+  const dontMade = play(dontSet, [roll(6), roll(9), roll(6)]);
+  assert.equal(dontMade.pnl, -30);
+  assert.equal(dontMade.bets.dontOdds, 0);
+
+  const dontAdd = plan({
+    ...dontSet,
+    id: "custom-rule-odds-dont-add",
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "dont",
+        lineSide: "dontPass",
+        oddsAdjust: "add",
+        amountsByPair: { "6/8": 20 },
+      }),
+    ],
+  });
+  assert.equal(play(dontAdd, [roll(6)]).bets.dontOdds, 20);
+  assert.equal(play(dontAdd, [roll(6), roll(9)]).bets.dontOdds, 20);
+  assert.equal(play(dontAdd, [roll(6), roll(9), roll(7)]).lastNet, 10 + dontOddsPays(6, 20));
+  assert.equal(play(dontAdd, [roll(6), roll(9), roll(6)]).pnl, -30);
+});
+
+test("a line with odds off and no point-odds rule still takes no odds", () => {
+  const custom = plan({
+    id: "custom-no-rule-odds",
+    name: "No odds no rule",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+  });
+  assert.equal(play(custom, [roll(6)]).bets.passOdds, 0);
+  assert.equal(play(custom, [roll(6), roll(9)]).bets.passOdds, 0);
+  assert.equal(play(custom, [roll(6), roll(9), roll(7)]).pnl, -10);
 });
 
 test("older press rules stay unchanged", () => {
