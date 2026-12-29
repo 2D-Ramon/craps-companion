@@ -72,6 +72,8 @@ function play(
       r,
       hits,
       custom,
+      undefined,
+      bets,
     );
     cues.push(cueLine(cuesForRoll(before, stepped.bets, puckBefore, r, table), before, stepped.bets, settled.marks));
     nets.push(settled.delta);

@@ -120,7 +120,7 @@ test("a place hit that the strategy presses reads as pressed, from the engine", 
 
   const beforePoint = snapshotBets(bets);
   const set = settle(bets, puck, roll(5), table);
-  let next = afterRoll(custom, table, set.bets, puck, set.call, roll(5), hits).bets;
+  let next = afterRoll(custom, table, set.bets, puck, set.call, roll(5), hits, undefined, bets).bets;
   let cues = cuesForRoll(beforePoint, next, puck, roll(5), table);
   assert.equal(cues.passOdds, "placed");
   assert.equal(cues["place:6"], "placed");
@@ -133,7 +133,7 @@ test("a place hit that the strategy presses reads as pressed, from the engine", 
   const pressedRoll = roll(6);
   const won = settle(bets, puck, pressedRoll, table);
   assert.equal(won.delta, 14);
-  next = afterRoll(custom, table, won.bets, puck, won.call, pressedRoll, {}).bets;
+  next = afterRoll(custom, table, won.bets, puck, won.call, pressedRoll, {}, undefined, bets).bets;
   cues = cuesForRoll(beforePress, next, puck, pressedRoll, table);
   assert.equal(cues["place:6"], "pressed");
   assert.equal(spotAmount(next, "place:6"), 24);

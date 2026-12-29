@@ -52,6 +52,9 @@ import {
   LEGACY_ACTION_OPTIONS,
   LEGACY_WHEN_OPTIONS,
   WHEN_OPTIONS,
+  hitsCountOnlyHelper,
+  hitsCountOnlyOf,
+  hitsModeHelper,
   kindLabel,
   phaseLabel,
   rid,
@@ -1623,11 +1626,14 @@ function RuleRow({
               when: {
                 ...when,
                 kind,
+                hits: kind === "hitsCount" ? (when.hits ?? 2) : when.hits,
+                hitsMode: kind === "hitsCount" ? (when.hitsMode ?? "total") : undefined,
+                hitsCountOnly: kind === "hitsCount" ? (when.hitsCountOnly ?? "bet") : undefined,
                 onlyOnPoints: kind === "pointSet" ? undefined : when.onlyOnPoints,
               },
             });
           }}
-          className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
+          className="sb-rule-select mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
         >
           {WHEN_OPTIONS.map((o) => (
             <option key={o.id} value={o.id}>
@@ -1672,12 +1678,49 @@ function RuleRow({
           </div>
         </div>
       )}
-      {when.kind !== "pointSet" && (
-        <PointFilterChips
-          label="Only when point is:"
-          value={when.onlyOnPoints}
-          onChange={(onlyOnPoints) => onChange({ ...rule, when: { ...when, onlyOnPoints } })}
-        />
+      {when.kind === "hitsCount" && (
+        <div className="sb-hits-mode">
+          <p className="text-xs mb-1">Count hits as</p>
+          <div className="sb-hits-modes" role="group" aria-label="Count hits as">
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={when.hitsMode !== "each"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsMode: "total" } })}
+            >
+              Total of any selected
+            </button>
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={when.hitsMode === "each"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsMode: "each" } })}
+            >
+              Each number separately
+            </button>
+          </div>
+          <p className="sb-hint">{hitsModeHelper(when)}</p>
+          <p className="text-xs mb-1">Which rolls count</p>
+          <div className="sb-hits-modes" role="group" aria-label="Which rolls count">
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={hitsCountOnlyOf(when) === "bet"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsCountOnly: "bet" } })}
+            >
+              Only numbers I have a bet on
+            </button>
+            <button
+              type="button"
+              className="sb-type"
+              aria-pressed={hitsCountOnlyOf(when) === "any"}
+              onClick={() => onChange({ ...rule, when: { ...when, hitsCountOnly: "any" } })}
+            >
+              Every number I picked
+            </button>
+          </div>
+          <p className="sb-hint">{hitsCountOnlyHelper(when)}</p>
+        </div>
       )}
       {when.kind === "hitsCount" && (
         <label className="block text-xs">
@@ -1690,6 +1733,13 @@ function RuleRow({
           />
         </label>
       )}
+      {when.kind !== "pointSet" && (
+        <PointFilterChips
+          label="Only when point is:"
+          value={when.onlyOnPoints}
+          onChange={(onlyOnPoints) => onChange({ ...rule, when: { ...when, onlyOnPoints } })}
+        />
+      )}
       {actions.map((action, index) => (
         <div key={`${rule.id}-do-${index}`} className="sb-do-block">
           <div className="sb-do-head">
@@ -1701,7 +1751,7 @@ function RuleRow({
                   const kind = e.target.value as ActionKind;
                   patchAction(index, switchActionKind(action, kind));
                 }}
-                className="mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
+                className="sb-rule-select mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
               >
                 {ACTION_OPTIONS.map((o) => (
                   <option key={o.id} value={o.id}>

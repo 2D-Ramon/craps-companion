@@ -12,6 +12,24 @@ export type Roll = {
 
 export type Puck = { on: false } | { on: true; point: Box };
 
+/** Per-rule progress for total/each hitsCount. Box keys stay the live hit map. */
+export type RuleHitProgress = {
+  /** Shared hits already spent by a total-mode rule. */
+  total?: number;
+  /** Per-number hits already spent by an each-mode rule. */
+  each?: Partial<Record<number, number>>;
+};
+
+/** Point-on rolls that hitsCount can count. Not the live box hit map. */
+export type CountTotal = 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 12;
+
+export type SessionHitCounts = Partial<Record<Box, number>> & {
+  byRule?: Record<string, RuleHitProgress>;
+  pointHits?: Partial<Record<CountTotal, number>>;
+  /** Point-on rolls that a working bet covered. Used by hitsCount `bet` rules. */
+  betHits?: Partial<Record<CountTotal, number>>;
+};
+
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
 
 export type Goal = {
@@ -117,12 +135,30 @@ export type WhenKind =
   | "hitsCount"
   | "roll";
 
+/** How a hitsCount rule counts. Missing keeps the saved shared-count behavior. */
+export type HitsMode = "total" | "each";
+
+/** Which picked rolls a hitsCount rule counts. Missing acts as `bet`. */
+export type HitsCountOnly = "bet" | "any";
+
 export type StrategyWhen = {
   kind: WhenKind;
   number?: number;
   /** Totals 2–12. Used when more than one number should trigger the rule. */
   numbers?: number[];
   hits?: number;
+  /**
+   * `total` fires when any mix of the picked numbers reaches `hits`, then resets.
+   * `each` fires when one picked number reaches `hits` on its own, then resets.
+   * Missing keeps the older shared-count rule, including re-firing after N.
+   */
+  hitsMode?: HitsMode;
+  /**
+   * `bet` counts a picked roll only when a working bet covers it.
+   * `any` counts any picked point-on roll.
+   * Missing acts as `bet`.
+   */
+  hitsCountOnly?: HitsCountOnly;
   /**
    * Only fire while the puck is on one of these points.
    * Empty or missing means any point. pointSet already names the point, so this stays off there.
@@ -249,7 +285,7 @@ export type Session = {
   lastShooterPnl?: number;
   bankroll: number;
   bets: OpenBets;
-  hitCounts?: Partial<Record<Box, number>>;
+  hitCounts?: SessionHitCounts;
   goalHitAt: number | null;
   lossHitAt: number | null;
   notes: string;

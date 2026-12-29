@@ -8,11 +8,13 @@ import { betsAfterRoll, seedBets } from "./strategies";
 import {
   LEGACY_WHEN_OPTIONS,
   WHEN_OPTIONS,
+  hitsModeHelper,
   migrateCustom,
   oddsStake,
   ruleLine,
   whenLabel,
 } from "./strategyEngine";
+import { writeCustom } from "./sessionPersist";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
 const table: TableRules = {
@@ -392,6 +394,8 @@ test("rule actions change the bet type they name", () => {
     roll(5),
     {},
     resetPlan,
+    undefined,
+    bets,
   );
   assert.equal(stepped.bets.place[6], 12);
 });
@@ -1314,6 +1318,728 @@ test("ruleLine joins multi-Do actions", () => {
       ],
       note: "",
     }),
-    "If 6 hits twice → Take down Place 6 + Put up Place 8 $12",
+    "If any of 6 hits twice total → Take down Place 6 + Put up Place 8 $12",
   );
+});
+
+/**
+ * Missing hitsMode acts as total: shared count, fire once on the Nth hit, then reset.
+ * Missing hitsCountOnly still counts only rolls a working bet covers.
+ */
+test("legacy hitsCount sums selected numbers and fires once on the Nth hit", () => {
+  const custom = plan({
+    id: "custom-hits-legacy",
+    name: "Legacy hits",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-hits",
+        when: { kind: "hitsCount", numbers: [6, 8], hits: 2 },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+
+  assert.equal(whenLabel(custom.rules[0]!.when), "If any of 6, 8 hits twice total");
+  assert.equal(
+    hitsModeHelper(custom.rules[0]!.when),
+    "Any mix of 6, 8 counts toward 2 total hits",
+  );
+
+  const afterPoint = play(custom, [roll(5)]);
+  assert.equal(afterPoint.puck.on && afterPoint.puck.point, 5);
+  assert.equal(afterPoint.bets.place[6], 12);
+  assert.deepEqual(afterPoint.hits, {});
+
+  const firstSix = play(custom, [roll(5), roll(6)]);
+  assert.equal(firstSix.hits[6], 1);
+  assert.equal(firstSix.bets.place[6], 12);
+
+  const mixed = play(custom, [roll(5), roll(6), roll(8)]);
+  assert.equal(mixed.hits[6], 1);
+  assert.equal(mixed.hits[8], 1);
+  assert.equal(mixed.bets.place[6], 24);
+
+  const again = play(custom, [roll(5), roll(6), roll(8), roll(6)]);
+  assert.equal(again.hits[6], 2);
+  assert.equal(again.bets.place[6], 24);
+
+  const secondCycle = play(custom, [roll(5), roll(6), roll(8), roll(6), roll(8)]);
+  assert.equal(secondCycle.hits[8], 2);
+  assert.equal(secondCycle.bets.place[6], 36);
+
+  const seven = play(custom, [roll(5), roll(6), roll(8), roll(7)]);
+  assert.equal(seven.puck.on, false);
+  assert.deepEqual(seven.hits, {});
+
+  const afterReset = play(custom, [roll(5), roll(6), roll(8), roll(7), roll(4), roll(6)]);
+  assert.equal(afterReset.hits[6], 1);
+  assert.equal(afterReset.bets.place[6], 12);
+});
+
+test("legacy hitsCount counts picked 2, 3, 11, and 12 while the point is on", () => {
+  const custom = plan({
+    id: "custom-hits-legacy-owner",
+    name: "Owner numbers",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 4, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 5, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 10, dollars: 10 }),
+    ],
+    rules: [
+      {
+        id: "press-any",
+        when: { kind: "hitsCount", numbers: [2, 3, 4, 5, 6, 8, 9, 10, 11, 12], hits: 4, hitsCountOnly: "any" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+
+  assert.equal(
+    whenLabel(custom.rules[0]!.when),
+    "If any of 2, 3, 4, 5, 6, 8, 9, 10, 11, 12 hits 4 times total (any picked number)",
+  );
+
+  const comeoutYo = play(custom, [roll(11)]);
+  assert.equal(comeoutYo.puck.on, false);
+  assert.equal(comeoutYo.hits.pointHits?.[11], undefined);
+
+  const craps = play(custom, [roll(5), roll(2), roll(3), roll(11), roll(12)]);
+  assert.equal(craps.bets.place[6], 24);
+  assert.equal((craps.hits as Record<number, number | undefined>)[2], undefined);
+  assert.equal(craps.hits.pointHits?.[2], 1);
+  assert.equal(craps.hits.pointHits?.[11], 1);
+
+  const fifth = play(custom, [roll(5), roll(2), roll(3), roll(11), roll(12), roll(6)]);
+  assert.equal(fifth.bets.place[6], 24);
+
+  const eighth = play(custom, [roll(5), roll(2), roll(3), roll(11), roll(12), roll(6), roll(8), roll(4), roll(9)]);
+  assert.equal(eighth.bets.place[6], 36);
+});
+
+test("a legacy hits rule fires once on the Nth hit, not the next, then again after N more", () => {
+  const custom = plan({
+    id: "custom-hits-legacy-once",
+    name: "Legacy once",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-hits",
+        when: { kind: "hitsCount", numbers: [6, 8], hits: 2 },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(custom.rules[0]?.when.hitsMode, undefined);
+  assert.equal(whenLabel(custom.rules[0]!.when), "If any of 6, 8 hits twice total");
+
+  const nth = play(custom, [roll(5), roll(6), roll(8)]);
+  assert.equal(nth.bets.place[6], 24);
+
+  const next = play(custom, [roll(5), roll(6), roll(8), roll(6)]);
+  assert.equal(next.hits[6], 2);
+  assert.equal(next.bets.place[6], 24);
+
+  const again = play(custom, [roll(5), roll(6), roll(8), roll(6), roll(8)]);
+  assert.equal(again.bets.place[6], 36);
+});
+
+function acrossHitsPlan(
+  id: string,
+  hitsMode: "total" | "each" | undefined,
+  hits: number,
+): CustomStrategy {
+  return plan({
+    id,
+    name: id,
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 4, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 5, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 10, dollars: 10 }),
+    ],
+    rules: [
+      {
+        id: "press-hits",
+        when: {
+          kind: "hitsCount",
+          numbers: [2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
+          hits,
+          hitsCountOnly: "any",
+          ...(hitsMode ? { hitsMode } : {}),
+        },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+}
+
+test("total hitsMode fires on the Nth shared hit, then again after N more", () => {
+  const custom = acrossHitsPlan("custom-hits-total", "total", 4);
+  assert.equal(
+    whenLabel(custom.rules[0]!.when),
+    "If any of 2, 3, 4, 5, 6, 8, 9, 10, 11, 12 hits 4 times total (any picked number)",
+  );
+  assert.equal(
+    hitsModeHelper(custom.rules[0]!.when),
+    "Any mix of 2, 3, 4, 5, 6, 8, 9, 10, 11, 12 counts toward 4 total hits",
+  );
+
+  const third = play(custom, [roll(5), roll(6), roll(8), roll(4)]);
+  assert.equal(third.bets.place[6], 12);
+
+  const fourth = play(custom, [roll(5), roll(6), roll(8), roll(4), roll(9)]);
+  assert.equal(fourth.bets.place[6], 24);
+
+  const fifth = play(custom, [roll(5), roll(6), roll(8), roll(4), roll(9), roll(10)]);
+  assert.equal(fifth.bets.place[6], 24);
+
+  const eighth = play(custom, [roll(5), roll(6), roll(8), roll(4), roll(9), roll(10), roll(6), roll(8), roll(4)]);
+  assert.equal(eighth.bets.place[6], 36);
+});
+
+test("each hitsMode fires only when one selected number reaches N", () => {
+  const custom = acrossHitsPlan("custom-hits-each", "each", 4);
+  assert.equal(
+    whenLabel(custom.rules[0]!.when),
+    "If 2 or 3 or 4 or 5 or 6 or 8 or 9 or 10 or 11 or 12 hits 4 times (each) (any picked number)",
+  );
+  assert.equal(hitsModeHelper(custom.rules[0]!.when), "Fires when one number hits 4 times by itself");
+
+  const mixed = play(custom, [roll(5), roll(6), roll(8), roll(6), roll(8), roll(6), roll(8)]);
+  assert.equal(mixed.bets.place[6], 12);
+
+  const sixFour = play(custom, [roll(5), roll(6), roll(6), roll(6), roll(6)]);
+  assert.equal(sixFour.bets.place[6], 24);
+
+  const sixFive = play(custom, [roll(5), roll(6), roll(6), roll(6), roll(6), roll(6)]);
+  assert.equal(sixFive.bets.place[6], 24);
+
+  const eightAfterReset = play(custom, [
+    roll(5),
+    roll(6),
+    roll(6),
+    roll(6),
+    roll(6),
+    roll(8),
+    roll(8),
+    roll(8),
+    roll(8),
+  ]);
+  assert.equal(eightAfterReset.bets.place[6], 36);
+});
+
+test("total and each hitsMode reset on seven-out", () => {
+  const total = acrossHitsPlan("custom-hits-total-seven", "total", 4);
+  const afterSeven = play(total, [roll(5), roll(6), roll(8), roll(4), roll(7), roll(9), roll(6), roll(8), roll(4)]);
+  assert.equal(afterSeven.bets.place[6], 12);
+  const fourthAfter = play(total, [
+    roll(5),
+    roll(6),
+    roll(8),
+    roll(4),
+    roll(7),
+    roll(9),
+    roll(6),
+    roll(8),
+    roll(4),
+    roll(10),
+  ]);
+  assert.equal(fourthAfter.bets.place[6], 24);
+
+  const each = acrossHitsPlan("custom-hits-each-seven", "each", 4);
+  const eachSeven = play(each, [roll(5), roll(6), roll(6), roll(6), roll(7), roll(9), roll(6), roll(6), roll(6)]);
+  assert.equal(eachSeven.bets.place[6], 12);
+  const eachFourth = play(each, [
+    roll(5),
+    roll(6),
+    roll(6),
+    roll(6),
+    roll(7),
+    roll(9),
+    roll(6),
+    roll(6),
+    roll(6),
+    roll(6),
+  ]);
+  assert.equal(eachFourth.bets.place[6], 24);
+});
+
+test("hitsMode survives save, edit, and draft reload", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Total hits",
+      instructions: [],
+      comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+      point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+      rules: [
+        {
+          id: "r-total",
+          when: { kind: "hitsCount", numbers: [6, 8], hits: 4, hitsMode: "total" },
+          action: { kind: "press", target: "place", number: 6 },
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    51,
+    "custom-hits-mode",
+  );
+  assert.equal(saved.saved.rules[0]?.when.hitsMode, "total");
+  const draft = draftFromCustom(saved.saved);
+  assert.equal(draft.rules[0]?.when.hitsMode, "total");
+
+  const edited = writeCustom(
+    saved.customs,
+    {
+      name: "Each hits",
+      instructions: [],
+      comeout: saved.saved.comeout,
+      point: saved.saved.point,
+      rules: [
+        {
+          ...saved.saved.rules[0]!,
+          when: { ...saved.saved.rules[0]!.when, hitsMode: "each" },
+        },
+      ],
+    },
+    "custom-hits-mode",
+  );
+  assert.equal(edited.saved.rules[0]?.when.hitsMode, "each");
+  assert.equal(migrateCustom(edited.saved).rules[0]?.when.hitsMode, "each");
+  assert.equal(draftFromCustom(edited.saved).rules[0]?.when.hitsMode, "each");
+
+  const legacy = migrateCustom({
+    ...saved.saved,
+    rules: [
+      {
+        id: "r-legacy",
+        when: { kind: "hitsCount", numbers: [6, 8], hits: 2 },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(legacy.rules[0]?.when.hitsMode, undefined);
+});
+
+test("total hitsMode counts a mix of 2, 11, 6, and 12 toward 4", () => {
+  const custom = acrossHitsPlan("custom-hits-total-props", "total", 4);
+  const third = play(custom, [roll(5), roll(2), roll(11), roll(6)]);
+  assert.equal(third.bets.place[6], 12);
+  assert.equal(third.hits[6], 1);
+  assert.equal(third.hits.pointHits?.[2], 1);
+  assert.equal(third.hits.pointHits?.[11], 1);
+  assert.equal(third.hits.pointHits?.[6], 1);
+
+  const fourth = play(custom, [roll(5), roll(2), roll(11), roll(6), roll(12)]);
+  assert.equal(fourth.bets.place[6], 24);
+
+  const fifth = play(custom, [roll(5), roll(2), roll(11), roll(6), roll(12), roll(2)]);
+  assert.equal(fifth.bets.place[6], 24);
+});
+
+test("each hitsMode fires when 11 alone reaches N", () => {
+  const custom = acrossHitsPlan("custom-hits-each-yo", "each", 2);
+  const oneYo = play(custom, [roll(5), roll(11)]);
+  assert.equal(oneYo.bets.place[6], 12);
+  assert.equal(oneYo.hits.pointHits?.[11], 1);
+
+  const twoYo = play(custom, [roll(5), roll(11), roll(11)]);
+  assert.equal(twoYo.bets.place[6], 24);
+
+  const mixed = play(custom, [roll(5), roll(11), roll(6), roll(2), roll(12)]);
+  assert.equal(mixed.bets.place[6], 12);
+
+  const thirdYo = play(custom, [roll(5), roll(11), roll(11), roll(11)]);
+  assert.equal(thirdYo.bets.place[6], 24);
+});
+
+test("prop rolls do not change other hit triggers, targets, or the box hit map", () => {
+  const hitRule = plan({
+    id: "custom-hit-regression",
+    name: "Hit six",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "press-six",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "this" },
+        note: "",
+      },
+    ],
+  });
+
+  const afterProps = play(hitRule, [roll(5), roll(2), roll(11), roll(12)]);
+  assert.equal(afterProps.bets.place[6], 12);
+  assert.equal(afterProps.hits[6], undefined);
+  assert.equal(afterProps.hits[8], undefined);
+
+  const sixHit = play(hitRule, [roll(5), roll(2), roll(11), roll(6)]);
+  assert.equal(sixHit.bets.place[6], 24);
+  assert.equal(sixHit.hits[6], 1);
+
+  const comeoutNine = play(hitRule, [roll(9)]);
+  assert.equal(comeoutNine.puck.on && comeoutNine.puck.point, 9);
+  assert.equal(comeoutNine.bets.place[6], 12);
+});
+
+function idleNinePlan(id: string, hitsMode?: "total", hitsCountOnly?: "bet" | "any"): CustomStrategy {
+  return plan({
+    id,
+    name: id,
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "count-nine",
+        when: {
+          kind: "hitsCount",
+          numbers: [6, 9],
+          hits: 2,
+          ...(hitsMode ? { hitsMode } : {}),
+          ...(hitsCountOnly ? { hitsCountOnly } : {}),
+        },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+}
+
+function assertNoNineBet(bets: { place: Partial<Record<number, number>>; buy?: Partial<Record<number, number>>; lay?: Partial<Record<number, number>> }) {
+  assert.equal(bets.place[9] ?? 0, 0);
+  assert.equal(bets.buy?.[9] ?? 0, 0);
+  assert.equal(bets.lay?.[9] ?? 0, 0);
+}
+
+test("a picked 9 with no bet on the 9 adds to the total", () => {
+  const custom = idleNinePlan("custom-idle-nine-total", "total", "any");
+  const started = play(custom, [roll(5)]);
+  assert.equal(started.puck.on && started.puck.point, 5);
+  assertNoNineBet(started.bets);
+  assert.equal(started.bets.place[6], 12);
+
+  const oneNine = play(custom, [roll(5), roll(9)]);
+  assertNoNineBet(oneNine.bets);
+  assert.equal(oneNine.hits[9], undefined);
+  assert.equal(oneNine.hits.pointHits?.[9], 1);
+  assert.equal(oneNine.bets.place[6], 12);
+
+  const twoNines = play(custom, [roll(5), roll(9), roll(9)]);
+  assertNoNineBet(twoNines.bets);
+  assert.equal(twoNines.hits[9], undefined);
+  assert.equal(twoNines.hits.pointHits?.[9], 2);
+  assert.equal(twoNines.bets.place[6], 24);
+
+  const thirdNine = play(custom, [roll(5), roll(9), roll(9), roll(9)]);
+  assert.equal(thirdNine.hits[9], undefined);
+  assert.equal(thirdNine.bets.place[6], 24);
+});
+
+test("a legacy hitsCount rule ignores a picked 9 with no bet on the 9", () => {
+  const custom = idleNinePlan("custom-idle-nine-legacy");
+  assert.equal(custom.rules[0]?.when.hitsMode, undefined);
+  assert.equal(custom.rules[0]?.when.hitsCountOnly, undefined);
+
+  const started = play(custom, [roll(5)]);
+  assertNoNineBet(started.bets);
+
+  const twoNines = play(custom, [roll(5), roll(9), roll(9)]);
+  assertNoNineBet(twoNines.bets);
+  assert.equal(twoNines.hits[9], undefined);
+  assert.equal(twoNines.hits.pointHits?.[9], 2);
+  assert.equal(twoNines.hits.betHits?.[9], undefined);
+  assert.equal(twoNines.bets.place[6], 12);
+
+  const twoSixes = play(custom, [roll(5), roll(6), roll(6)]);
+  assert.equal(twoSixes.bets.place[6], 24);
+});
+
+test("bet mode ignores a picked 9 with no bet and counts a working Place 9", () => {
+  const noBet = idleNinePlan("custom-bet-no-nine", "total", "bet");
+  const missed = play(noBet, [roll(5), roll(9), roll(9)]);
+  assertNoNineBet(missed.bets);
+  assert.equal(missed.hits.betHits?.[9], undefined);
+  assert.equal(missed.bets.place[6], 12);
+
+  const withNine = plan({
+    id: "custom-bet-place-nine",
+    name: "Place nine",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 10 }),
+    ],
+    rules: [
+      {
+        id: "count-nine",
+        when: { kind: "hitsCount", numbers: [6, 9], hits: 2, hitsMode: "total", hitsCountOnly: "bet" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  const one = play(withNine, [roll(5), roll(9)]);
+  assert.equal(one.bets.place[9], 10);
+  assert.equal(one.hits[9], 1);
+  assert.equal(one.hits.betHits?.[9], 1);
+  assert.equal(one.bets.place[6], 12);
+  const two = play(withNine, [roll(5), roll(9), roll(9)]);
+  assert.equal(two.bets.place[6], 24);
+});
+
+test("bet mode counts 11 only when a working Field is up", () => {
+  const bare = plan({
+    id: "custom-bet-yo-bare",
+    name: "Yo bare",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "yo",
+        when: { kind: "hitsCount", numbers: [6, 11], hits: 2, hitsMode: "each", hitsCountOnly: "bet" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(play(bare, [roll(5), roll(11), roll(11)]).bets.place[6], 12);
+
+  const field = plan({
+    ...bare,
+    id: "custom-bet-yo-field",
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "field", phase: "point", dollars: 10 }),
+    ],
+  });
+  const one = play(field, [roll(5), roll(11)]);
+  assert.equal(one.bets.field, 10);
+  assert.equal(one.hits.betHits?.[11], 1);
+  assert.equal(one.bets.place[6], 12);
+  const two = play(field, [roll(5), roll(11), roll(11)]);
+  assert.equal(two.bets.place[6], 24);
+});
+
+test("any mode counts a no-bet 9 for total and each", () => {
+  const total = idleNinePlan("custom-any-nine-total", "total", "any");
+  assert.equal(play(total, [roll(5), roll(9), roll(9)]).bets.place[6], 24);
+
+  const each = plan({
+    id: "custom-any-nine-each",
+    name: "Each nine",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "nine",
+        when: { kind: "hitsCount", numbers: [6, 9], hits: 2, hitsMode: "each", hitsCountOnly: "any" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(play(each, [roll(5), roll(9)]).bets.place[6], 12);
+  assert.equal(play(each, [roll(5), roll(9), roll(9)]).bets.place[6], 24);
+  assert.equal(play(each, [roll(5), roll(9), roll(6)]).bets.place[6], 12);
+});
+
+test("hitsCountOnly survives save and edit", () => {
+  const saved = writeCustom(
+    [],
+    {
+      name: "Bet numbers",
+      instructions: [],
+      comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+      point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+      rules: [
+        {
+          id: "r-only",
+          when: { kind: "hitsCount", numbers: [6, 9], hits: 2, hitsMode: "total", hitsCountOnly: "bet" },
+          action: { kind: "press", target: "place", number: 6 },
+          note: "",
+        },
+      ],
+    },
+    undefined,
+    71,
+    "custom-hits-only",
+  );
+  assert.equal(saved.saved.rules[0]?.when.hitsCountOnly, "bet");
+  assert.equal(draftFromCustom(saved.saved).rules[0]?.when.hitsCountOnly, "bet");
+  const edited = writeCustom(
+    saved.customs,
+    {
+      name: "Any numbers",
+      instructions: [],
+      comeout: saved.saved.comeout,
+      point: saved.saved.point,
+      rules: [
+        {
+          ...saved.saved.rules[0]!,
+          when: { ...saved.saved.rules[0]!.when, hitsCountOnly: "any" },
+        },
+      ],
+    },
+    "custom-hits-only",
+  );
+  assert.equal(migrateCustom(edited.saved).rules[0]?.when.hitsCountOnly, "any");
+});
+
+function betModePlan(
+  id: string,
+  numbers: number[],
+  hits: number,
+  point: StartBet[],
+): CustomStrategy {
+  return plan({
+    id,
+    name: id,
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 }), ...point],
+    rules: [
+      {
+        id: "count",
+        when: { kind: "hitsCount", numbers, hits, hitsMode: "total", hitsCountOnly: "bet" },
+        action: { kind: "press", target: "place", number: 6 },
+        note: "",
+      },
+    ],
+  });
+}
+
+test("bet mode counts a Come bet already on 8 when 8 rolls", () => {
+  const custom = betModePlan("custom-bet-come-on-8", [8], 1, [
+    bet({ kind: "come", phase: "point", dollars: 10, odds: false }),
+  ]);
+  const traveled = play(custom, [roll(5), roll(8)]);
+  assert.equal(traveled.bets.comeOn?.[8], 10);
+  assert.equal(traveled.hits.betHits?.[8], undefined);
+  assert.equal(traveled.bets.place[6], 12);
+
+  const paid = play(custom, [roll(5), roll(8), roll(8)]);
+  assert.equal(paid.hits.betHits?.[8], 1);
+  assert.equal(paid.bets.place[6], 24);
+});
+
+test("bet mode counts a traveling Come when 11 rolls", () => {
+  const custom = betModePlan("custom-bet-come-yo", [11], 1, [
+    bet({ kind: "come", phase: "point", dollars: 10, odds: false }),
+  ]);
+  const started = play(custom, [roll(5)]);
+  assert.equal(started.bets.come, 10);
+  assert.equal(started.bets.field ?? 0, 0);
+
+  const yo = play(custom, [roll(5), roll(11)]);
+  assert.equal(yo.hits.betHits?.[11], 1);
+  assert.equal(yo.bets.place[6], 24);
+});
+
+test("bet mode counts Lay 8 twice and presses Place 6 to $24", () => {
+  const custom = betModePlan("custom-bet-lay-8", [8], 2, [
+    bet({ kind: "lay", phase: "point", number: 8, dollars: 20 }),
+  ]);
+  let puck: { on: false } | { on: true; point: 4 | 5 | 6 | 8 | 9 | 10 } = { on: false };
+  let bets = seedBets(custom.id, table, custom, false);
+  let hits = {};
+  const step = (total: Total) => {
+    const before = bets;
+    const settled = settle(bets, puck, roll(total), table, false);
+    const stepped = betsAfterRoll(
+      custom.id,
+      settled.bets,
+      table,
+      puck,
+      settled.call,
+      roll(total),
+      hits,
+      custom,
+      undefined,
+      before,
+    );
+    bets = stepped.bets;
+    hits = stepped.hits;
+    puck = settled.call.puck;
+  };
+
+  step(5);
+  assert.equal(bets.lay?.[8], 20);
+  assert.equal(bets.place[6], 12);
+
+  step(8);
+  assert.equal(hits.betHits?.[8], 1);
+  assert.equal(bets.place[6], 12);
+  // A losing lay comes down. Put the lay back so the second 8 is also a working lay.
+  bets = { ...bets, lay: { ...(bets.lay ?? {}), 8: 20 } };
+
+  step(8);
+  assert.equal(hits.betHits?.[8], 2);
+  assert.equal(bets.place[6], 24);
+});
+
+test("bet mode does not count a traveling Come that lands on 9", () => {
+  const custom = betModePlan("custom-bet-come-lands-9", [9], 1, [
+    bet({ kind: "come", phase: "point", dollars: 10, odds: false }),
+  ]);
+  const started = play(custom, [roll(5)]);
+  assert.equal(started.bets.come, 10);
+  assert.equal(started.bets.comeOn?.[9] ?? 0, 0);
+  assert.equal(started.bets.place[9] ?? 0, 0);
+
+  const landed = play(custom, [roll(5), roll(9)]);
+  assert.equal(landed.bets.comeOn?.[9], 10);
+  assert.equal(landed.hits.betHits?.[9], undefined);
+  assert.equal(landed.bets.place[6], 12);
+});
+
+test("bet mode counts Place, Buy, hard-way wins, Field, and a Come flat from the pre-settle layout", () => {
+  const place = betModePlan("custom-bet-place-8", [8], 1, [
+    bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+  ]);
+  assert.equal(play(place, [roll(5), roll(8)]).hits.betHits?.[8], 1);
+
+  const buy = betModePlan("custom-bet-buy-4", [4], 1, [
+    bet({ kind: "buy", phase: "point", number: 4, dollars: 25 }),
+  ]);
+  assert.equal(play(buy, [roll(5), roll(4)]).hits.betHits?.[4], 1);
+
+  const hard = betModePlan("custom-bet-hard-8", [8], 1, [
+    bet({ kind: "hard", phase: "point", number: 8, dollars: 5, odds: false }),
+  ]);
+  const hardWin = play(hard, [roll(5), pair(4, 4)]);
+  assert.equal(hardWin.hits.betHits?.[8], 1);
+  const easyEight = play(hard, [roll(5), pair(3, 5)]);
+  assert.equal(easyEight.hits.betHits?.[8], undefined);
+
+  const field = betModePlan("custom-bet-field-props", [2, 3, 12], 1, [
+    bet({ kind: "field", phase: "point", dollars: 10 }),
+  ]);
+  assert.equal(play(field, [roll(5), roll(2)]).hits.betHits?.[2], 1);
+  assert.equal(play(field, [roll(5), roll(3)]).hits.betHits?.[3], 1);
+  assert.equal(play(field, [roll(5), roll(12)]).hits.betHits?.[12], 1);
 });

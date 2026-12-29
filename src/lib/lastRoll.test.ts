@@ -314,6 +314,7 @@ function liveRoll(session: Session, total: Total, customs: CustomStrategy[]): Se
     session.hitCounts ?? {},
     custom,
     cash,
+    session.bets,
   );
   const bets = stepped.bets;
   const placedVig = upFrontVigCharge(settled.bets, bets, session.table);

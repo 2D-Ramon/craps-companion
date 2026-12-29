@@ -141,6 +141,8 @@ function stripCounts(t: string): string {
   return t
     .replace(/\b(?:after|on)\s+(?:the\s+)?(?:first|second|third|fourth|one|two|three|four|\d+)\s+hits?\b/g, " ")
     .replace(/\b(?:twice|two times|three times|four times)\b/g, " ")
+    .replace(/\b(?:a total of\s+)?(?:two|three|four|\d+)\s+times(?:\s+(?:total|each))?\b/g, " ")
+    .replace(/\b(?:two|three|four|\d+)\s+(?:total\s+hits|hits\s+total)\b/g, " ")
     .replace(/\b(?:first|second|third|fourth)\s+hit\b/g, " ");
 }
 
@@ -165,8 +167,24 @@ function hitCount(t: string): number {
   if (/\b(four times|fourth hit|four hits)\b/.test(t)) return 4;
   const named: Record<string, number> = { one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4 };
   const m = t.match(/\b(?:after|on)\s+(?:the\s+)?(first|second|third|fourth|one|two|three|four|\d+)\s+hits?\b/);
-  if (!m) return 0;
-  return named[m[1]] ?? Number(m[1]) ?? 0;
+  if (m) return named[m[1]] ?? Number(m[1]) ?? 0;
+  const times = t.match(/\b(?:a total of\s+)?(two|three|four|\d+)\s+times(?:\s+(?:total|each))?\b/);
+  if (times) return named[times[1]] ?? Number(times[1]) ?? 0;
+  const totalHits = t.match(/\b(two|three|four|\d+)\s+(?:total\s+hits|hits\s+total)\b/);
+  if (totalHits) return named[totalHits[1]] ?? Number(totalHits[1]) ?? 0;
+  return 0;
+}
+
+function hitsModeIn(t: string): "total" | "each" | undefined {
+  if (/\b(?:each(?:\s+number)?|apiece|separately|per number)\b/.test(t)) return "each";
+  if (/\b(?:a total of|hits? total|total hits|times total|in total)\b/.test(t)) return "total";
+  return undefined;
+}
+
+function hitsCountOnlyIn(t: string): "bet" | "any" | undefined {
+  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only)\b/.test(t)) return "bet";
+  if (/\b(?:any of|whether or not i have a bet|any picked number)\b/.test(t)) return "any";
+  return undefined;
 }
 
 function withoutHardPhrases(t: string): string {
@@ -359,7 +377,16 @@ function buildWhen(rule: string, betNumbers: number[]): StrategyWhen {
   }
   nums = uniqNums(nums);
   if (hits) {
-    return { kind: "hitsCount", number: nums[0], numbers: nums.length ? nums : undefined, hits };
+    const hitsMode = hitsModeIn(rule);
+    const hitsCountOnly = hitsCountOnlyIn(rule);
+    return {
+      kind: "hitsCount",
+      number: nums[0],
+      numbers: nums.length ? nums : undefined,
+      hits,
+      ...(hitsMode ? { hitsMode } : {}),
+      ...(hitsCountOnly ? { hitsCountOnly } : {}),
+    };
   }
   return { kind: "hit", number: nums[0], numbers: nums.length ? nums : undefined };
 }

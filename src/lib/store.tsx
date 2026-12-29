@@ -240,6 +240,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           s.hitCounts ?? {},
           custom,
           cash,
+          s.bets,
         );
         const bets = stepped.bets;
         const placedVig = upFrontVigCharge(settled.bets, bets, s.table);
