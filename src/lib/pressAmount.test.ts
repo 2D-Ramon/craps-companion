@@ -272,6 +272,62 @@ test("press and take down on the same hit become two Dos", () => {
   assert.equal(parsed.unparsed.length, 0);
 });
 
+test("odds take-down wording never becomes a Place take-down", () => {
+  for (const phrase of [
+    "Pass line $10. If 6 hits, press $5 and take down odds",
+    "Pass line $10. If 6 hits, press $5 and take the odds down",
+  ]) {
+    const parsed = parseStrategyText(phrase);
+    const rule = parsed.rules.find((item) => item.when.kind === "hit");
+    const actions = rule?.actions ?? (rule ? [rule.action] : []);
+    assert.equal(actions[0]?.kind, "press", phrase);
+    assert.equal(actions[0]?.pressAmount, 5, phrase);
+    const second = actions[1];
+    assert.ok(second, phrase);
+    assert.equal(second?.kind, "pointOdds", phrase);
+    assert.equal(second?.oddsAdjust, "set", phrase);
+    assert.deepEqual(second?.amountsByPair, { "4/10": 0, "5/9": 0, "6/8": 0 }, phrase);
+    assert.notEqual(second?.target, "place", phrase);
+  }
+});
+
+test("multi-Do parser keeps literal and named targets", () => {
+  const press8 = parseStrategyText("If 6 hits, press 8");
+  assert.equal(press8.rules[0]?.action.kind, "press");
+  assert.equal(press8.rules[0]?.action.number, 8);
+
+  const down8 = parseStrategyText("If 9 hits, take down 8");
+  assert.equal(down8.rules[0]?.action.kind, "takeDown");
+  assert.equal(down8.rules[0]?.action.number, 8);
+
+  const come = parseStrategyText("If 6 hits, press $5 and take down the come bet");
+  const comeDos = come.rules[0]?.actions ?? [];
+  assert.equal(comeDos[1]?.kind, "takeDown");
+  assert.equal(comeDos[1]?.target, "come");
+
+  const field = parseStrategyText("If 6 hits, press $5 and take down the field");
+  assert.equal(field.rules[0]?.actions?.[1]?.target, "field");
+
+  const hard = parseStrategyText("If 6 hits, press $5 and take down hard 6");
+  assert.equal(hard.rules[0]?.actions?.[1]?.target, "hard");
+  assert.equal(hard.rules[0]?.actions?.[1]?.number, 6);
+
+  const collect = parseStrategyText("If 6 hits, press $5 and collect");
+  assert.equal(collect.rules[0]?.action.kind, "press");
+  assert.equal(collect.rules[0]?.action.pressAmount, 5);
+  assert.ok(collect.unparsed.some((bit) => /collect/i.test(bit)));
+
+  const both = parseStrategyText("If 6 hits, press 6 and 8");
+  assert.deepEqual(both.rules[0]?.action.numbers, [6, 8]);
+
+  const swap = parseStrategyText("If 6 hits, take down 8 and put up $10 on 9");
+  assert.equal(swap.rules[0]?.actions?.[0]?.kind, "takeDown");
+  assert.equal(swap.rules[0]?.actions?.[0]?.number, 8);
+  assert.equal(swap.rules[0]?.actions?.[1]?.kind, "putUp");
+  assert.equal(swap.rules[0]?.actions?.[1]?.number, 9);
+  assert.equal(swap.rules[0]?.actions?.[1]?.dollars, 10);
+});
+
 test("Place 6, press $5 keeps main's Place 6 $5 and unparsed phrase", () => {
   const parsed = parseStrategyText("Place 6, press $5");
   assert.equal(parsed.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 5);

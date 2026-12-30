@@ -773,16 +773,13 @@ function affordablePut(slot: Slot, cur: number, want: number, table: TableRules,
   return unit;
 }
 
-/** Starting Place, Buy, and Lay bets step down by table unit. Other starts still step by $1. */
+/** Starting Place, Buy, and Lay bets step down by table unit only when the entered amount does not fit. */
 function affordableStart(slot: Slot, cur: number, want: number, table: TableRules, cash: number): number {
   const unit = pressTableUnit(slot);
   if (unit <= 1) return affordablePut(slot, cur, want, table, cash);
+  if (putCost(slot, cur, want, table) <= cash) return want;
   let next = Math.floor(want / unit) * unit;
-  if (slot.target === "buy" && slot.box) {
-    const min = buyMinBet(slot.box, table.min);
-    if (next < min) return cur;
-  }
-  if (slot.target === "lay" && next < table.min) return cur;
+  if (next >= want) next -= unit;
   while (next > cur && putCost(slot, cur, next, table) > cash) next -= unit;
   if (next <= cur) return cur;
   if (slot.target === "buy" && slot.box && next < buyMinBet(slot.box, table.min)) return cur;

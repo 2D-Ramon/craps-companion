@@ -553,10 +553,27 @@ function splitTriggerAction(rule: string): { trigger: string; action: string } {
 function splitDoClauses(action: string): string[] {
   return action
     .split(
-      /\s*(?:,|\band\b)\s+(?=(?:power\s*press|press|increase|regress|decrease|take(?:\s+\w+){0,3}\s+(?:down|off)|pull|put\s+up|reset)\b)/i,
+      /\s*(?:,|\band\b)\s+(?=(?:power\s*press|press|increase|regress|decrease|take(?:\s+\w+){0,4}\s+(?:down|off)|pull|put\s+up|reset|collect|same\s+bet)\b)/i,
     )
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+function oddsTakeDownAction(
+  clause: string,
+  line?: { pass: boolean; dont: boolean },
+): StrategyAction | null {
+  if (!/\bodds\b/.test(clause) || !takePointOddsDown(clause)) return null;
+  const dont = takeDownNamesDont(clause)
+    ? true
+    : takeDownNamesPass(clause)
+      ? false
+      : Boolean(line?.dont && !line?.pass);
+  return defaultPointOddsAction({
+    lineSide: dont ? "dontPass" : "pass",
+    amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+    oddsAdjust: "set",
+  });
 }
 
 function uniqNums(nums: number[]): number[] {
@@ -1254,6 +1271,18 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           const built: StrategyAction[] = [];
           let leftover = false;
           for (const clause of doClauses.length ? doClauses : [ruleText]) {
+            const oddsDown = oddsTakeDownAction(clause, {
+              pass: pass || strategyHasPassLine(comeout, point),
+              dont: dont || strategyHasDontLine(comeout, point),
+            });
+            if (oddsDown) {
+              built.push(oddsDown);
+              continue;
+            }
+            if (/\bodds\b/.test(clause) && /\b(take|remove|pull)\b/.test(clause)) {
+              leftover = true;
+              continue;
+            }
             const doAct = actionKind(clause);
             if (!doAct || doAct === "unsupported") {
               leftover = true;

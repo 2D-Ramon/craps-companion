@@ -239,3 +239,33 @@ test("a cash-capped Place start lands on a table unit or stays off", () => {
   assert.equal(played.bets.place[6], 12);
   assert.equal(played.bets.place[8] ?? 0, 0);
 });
+
+test("affordable Place, Buy, and Lay starts keep the entered amount", () => {
+  const custom = plan({
+    id: "custom-exact-starts",
+    name: "Exact starts",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 10 }),
+      bet({ kind: "buy", phase: "point", number: 4, dollars: 15 }),
+      bet({ kind: "lay", phase: "point", number: 8, dollars: 24 }),
+    ],
+  });
+  const played = play(custom, [roll(5)], 1000);
+  assert.equal(played.bets.place[6], 10);
+  assert.equal(played.bets.buy?.[4], 15);
+  assert.equal(played.bets.lay?.[8], 24);
+});
+
+test("PR 21 live Lay 8 stays $24 and making the point is pnl -10", () => {
+  const custom = plan({
+    id: "custom-live-lay-8",
+    name: "Live lay 8",
+    comeout: [bet({ kind: "dont", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "lay", phase: "point", number: 8, dollars: 24 })],
+  });
+  const onPoint = play(custom, [roll(6)], 300);
+  assert.equal(onPoint.bets.lay?.[8], 24);
+  const made = play(custom, [roll(6), roll(6)], 300);
+  assert.equal(made.pnl, -10);
+});
