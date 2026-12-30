@@ -334,6 +334,9 @@ test("multi-Do parser keeps literal and named targets", () => {
   assert.equal(removeDos[0]?.pressAmount, 5);
   assert.equal(removeDos[1]?.kind, "pointOdds");
   assert.equal(removeDos[1]?.oddsAdjust, "set");
+  assert.equal(removeDos[1]?.amountsByPair?.["4/10"], 0);
+  assert.equal(removeDos[1]?.amountsByPair?.["5/9"], 0);
+  assert.equal(removeDos[1]?.amountsByPair?.["6/8"], 0);
 
   const removeFirst = parseStrategyText("If 6 hits, remove odds and press $5");
   const removeFirstDos = removeFirst.rules[0]?.actions ?? [];
@@ -368,6 +371,36 @@ test("multi-Do parser keeps literal and named targets", () => {
   assert.equal(swap.rules[0]?.actions?.[1]?.kind, "putUp");
   assert.equal(swap.rules[0]?.actions?.[1]?.number, 9);
   assert.equal(swap.rules[0]?.actions?.[1]?.dollars, 10);
+});
+
+test("Don't Pass remove-odds keeps the press and takes Don't Pass odds down", () => {
+  const parsed = parseStrategyText("Don't pass $10 with lay odds. Place 6 and 8. If 6 hits, press $5 and remove odds");
+  const rule = parsed.rules.find((item) => item.when.kind === "hit");
+  const actions = rule?.actions ?? (rule ? [rule.action] : []);
+  assert.equal(actions[0]?.kind, "press");
+  assert.equal(actions[0]?.target, "place");
+  assert.equal(actions[0]?.number, 6);
+  assert.equal(actions[0]?.pressAmount, 5);
+  assert.equal(actions[1]?.kind, "pointOdds");
+  assert.equal(actions[1]?.lineSide, "dontPass");
+  assert.equal(actions[1]?.oddsAdjust, "set");
+  assert.equal(actions[1]?.amountsByPair?.["4/10"], 0);
+  assert.equal(actions[1]?.amountsByPair?.["5/9"], 0);
+  assert.equal(actions[1]?.amountsByPair?.["6/8"], 0);
+});
+
+test("take down the come odds stays unparsed and keeps the press", () => {
+  const parsed = parseStrategyText("If 6 hits, press $5 and take down the come odds");
+  assert.equal(parsed.rules.length, 1);
+  assert.equal(parsed.rules[0]?.action.kind, "press");
+  assert.equal(parsed.rules[0]?.action.target, "come");
+  assert.equal(parsed.rules[0]?.action.pressAmount, 5);
+  assert.equal(parsed.rules[0]?.actions, undefined);
+  assert.ok(parsed.unparsed.some((bit) => /take down the come odds/i.test(bit)));
+  assert.equal(
+    (parsed.rules[0]?.actions ?? [parsed.rules[0]!.action]).some((action) => action.kind === "takeDown"),
+    false,
+  );
 });
 
 test("Place 6, press $5 keeps main's Place 6 $5 and unparsed phrase", () => {

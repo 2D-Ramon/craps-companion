@@ -1302,6 +1302,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
               built.push(oddsDown);
               continue;
             }
+            if (/\bcome\s+odds\b/.test(clause) && /\b(?:take|pull)\b/.test(clause)) {
+              dropped.push(clause);
+              continue;
+            }
             const doAct = actionKind(clause);
             if (!doAct || doAct === "unsupported" || !DO_FRAGMENT.test(clause)) {
               dropped.push(clause);
