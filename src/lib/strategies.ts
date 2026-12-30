@@ -303,6 +303,8 @@ export function alignBetsToPuck(
     dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
+  if (bets.passOddsHeldOff) next.passOddsHeldOff = true;
+  if (bets.dontOddsHeldOff) next.dontOddsHeldOff = true;
   if (!puckOn) {
     next.place = { ...seed.place };
     next.buy = { ...(seed.buy ?? {}) };
@@ -311,6 +313,8 @@ export function alignBetsToPuck(
     next.hard = { ...(seed.hard ?? {}) };
     next.passOdds = 0;
     next.dontOdds = 0;
+    delete next.passOddsHeldOff;
+    delete next.dontOddsHeldOff;
     next.come = seed.come ?? 0;
     next.comeOddsOn = {};
     next.dc = seed.dc ?? 0;

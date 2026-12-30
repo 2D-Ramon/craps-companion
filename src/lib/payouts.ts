@@ -457,6 +457,8 @@ export function settle(
     dcOddsOn: { ...(bets.dcOddsOn ?? {}) },
     hard: { ...(bets.hard ?? {}) },
   };
+  if (bets.passOddsHeldOff) next.passOddsHeldOff = true;
+  if (bets.dontOddsHeldOff) next.dontOddsHeldOff = true;
   const come = bets.come ?? 0;
   const dc = bets.dc ?? 0;
   const buyFront = buyVigIsUpFront(table);
@@ -541,6 +543,8 @@ export function settle(
     note(marks, "dontOdds", "lost", bets.dontOdds);
     next.passOdds = 0;
     next.dontOdds = 0;
+    delete next.passOddsHeldOff;
+    delete next.dontOddsHeldOff;
     const hit = next.place[point];
     if (hit) {
       const pay = placePays(point, hit);
@@ -572,6 +576,8 @@ export function settle(
     note(marks, "dontOdds", "paid", bets.dontOdds, undefined, dontOddsWin);
     next.passOdds = 0;
     next.dontOdds = 0;
+    delete next.passOddsHeldOff;
+    delete next.dontOddsHeldOff;
     for (const k of Object.keys(next.place)) {
       const box = Number(k) as Box;
       const amt = next.place[box] ?? 0;

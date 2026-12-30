@@ -64,8 +64,10 @@ export function snapshotBets(bets: OpenBets): OpenBets {
   return {
     pass: bets.pass || 0,
     passOdds: bets.passOdds || 0,
+    ...(bets.passOddsHeldOff ? { passOddsHeldOff: true } : {}),
     dont: bets.dont || 0,
     dontOdds: bets.dontOdds || 0,
+    ...(bets.dontOddsHeldOff ? { dontOddsHeldOff: true } : {}),
     place: { ...(bets.place || {}) },
     buy: { ...(bets.buy || {}) },
     lay: { ...(bets.lay || {}) },

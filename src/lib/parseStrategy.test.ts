@@ -406,6 +406,8 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /lay \$40 odds/);
   assert.match(src, /place the point \$10 on 4 and 10/);
   assert.match(src, /take the odds down on the point/);
+  assert.match(src, /take my odds down behind the point/);
+  assert.match(src, /Remove don't pass odds on the point/);
   assert.match(src, /\{"4\/10":0,"5\/9":0,"6\/8":0\}/);
 });
 
@@ -916,6 +918,49 @@ test("take-down odds phrasings become Set point odds at $0", () => {
   const bare = parseStrategyText("take odds down");
   assert.equal(
     bare.rules.some((rule) => rule.action.kind === "pointOdds"),
+    false,
+  );
+});
+
+test("take-down odds phrasings accept determiners, lay, and Don't Pass", () => {
+  for (const phrase of [
+    "take my odds down behind the point",
+    "take our odds down on the point",
+    "take all odds down behind the point",
+    "take all my odds down on the point",
+    "remove my odds on the point",
+  ]) {
+    const p = parseStrategyText(phrase);
+    assert.equal(p.rules[0]?.action.kind, "pointOdds", phrase);
+    assert.equal(p.rules[0]?.action.oddsAdjust ?? "set", "set", phrase);
+    assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 0, "5/9": 0, "6/8": 0 }, phrase);
+    assert.equal(p.unparsed.length, 0, phrase);
+  }
+
+  for (const phrase of [
+    "Remove don't pass odds on the point",
+    "take lay odds down behind the point",
+    "take my lay odds down behind the point",
+  ]) {
+    const p = parseStrategyText(phrase);
+    assert.equal(p.rules[0]?.action.kind, "pointOdds", phrase);
+    assert.equal(p.rules[0]?.action.lineSide, "dontPass", phrase);
+    assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 0, "5/9": 0, "6/8": 0 }, phrase);
+    assert.equal(p.unparsed.length, 0, phrase);
+  }
+
+  const fromLine = parseStrategyText("Don't pass $10 with lay odds. Remove odds on the point");
+  assert.equal(fromLine.comeout[0]?.kind, "dont");
+  assert.equal(fromLine.comeout[0]?.dollars, 10);
+  const takeDown = fromLine.rules.find((rule) => rule.action.kind === "pointOdds");
+  assert.equal(takeDown?.action.lineSide, "dontPass");
+  assert.equal(takeDown?.action.target, "dont");
+  assert.deepEqual(takeDown?.action.amountsByPair, { "4/10": 0, "5/9": 0, "6/8": 0 });
+  assert.equal(fromLine.comeout.some((b) => b.kind === "pass"), false);
+
+  const bareMy = parseStrategyText("take my odds down");
+  assert.equal(
+    bareMy.rules.some((rule) => rule.action.kind === "pointOdds"),
     false,
   );
 });

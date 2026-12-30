@@ -999,6 +999,120 @@ test("point Do summaries name a $0 take-down", () => {
   );
 });
 
+test("rule take-down holds Pass and Don't Pass odds off until the point is decided", () => {
+  const pass = plan({
+    id: "custom-hold-pass-odds-off",
+    name: "Hold pass odds off",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+      }),
+    ],
+  });
+  assert.equal(play(pass, [roll(6)]).bets.passOdds, 0);
+  assert.equal(play(pass, [roll(6), roll(9)]).bets.pass, 10);
+  assert.equal(play(pass, [roll(6), roll(9)]).bets.passOdds, 0);
+  assert.equal(play(pass, [roll(6), roll(9), roll(5)]).bets.passOdds, 0);
+  const passSeven = play(pass, [roll(6), roll(9), roll(7)]);
+  assert.equal(passSeven.pnl, -10);
+  assert.equal(passSeven.bets.passOdds, 0);
+  const passMade = play(pass, [roll(6), roll(9), roll(6)]);
+  assert.equal(passMade.lastNet, 10);
+  assert.equal(passMade.bets.passOdds, 0);
+  const nextPoint = play(pass, [roll(6), roll(9), roll(7), roll(8)]);
+  assert.equal(nextPoint.bets.pass, 10);
+  assert.equal(nextPoint.bets.passOdds, 0);
+
+  const hitDown = plan({
+    id: "custom-hold-reset-next-point",
+    name: "Hold resets next point",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      {
+        id: "nine-down",
+        when: { kind: "hit", numbers: [9] },
+        action: {
+          kind: "pointOdds",
+          target: "pass",
+          lineSide: "pass",
+          oddsAdjust: "set",
+          amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+        },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(play(hitDown, [roll(6)]).bets.passOdds, 20);
+  assert.equal(play(hitDown, [roll(6), roll(9)]).bets.passOdds, 0);
+  assert.equal(play(hitDown, [roll(6), roll(9), roll(5)]).bets.passOdds, 0);
+  const resetPoint = play(hitDown, [roll(6), roll(9), roll(7), roll(8)]);
+  assert.equal(resetPoint.bets.pass, 10);
+  assert.equal(resetPoint.bets.passOdds, 20);
+
+  const dont = plan({
+    id: "custom-hold-dont-odds-off",
+    name: "Hold don't odds off",
+    comeout: [bet({ kind: "dont", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "dont",
+        lineSide: "dontPass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+      }),
+    ],
+  });
+  assert.equal(play(dont, [roll(6)]).bets.dontOdds, 0);
+  assert.equal(play(dont, [roll(6), roll(9)]).bets.dont, 10);
+  assert.equal(play(dont, [roll(6), roll(9)]).bets.dontOdds, 0);
+  assert.equal(play(dont, [roll(6), roll(9), roll(5)]).bets.dontOdds, 0);
+  const dontSeven = play(dont, [roll(6), roll(9), roll(7)]);
+  assert.equal(dontSeven.lastNet, 10);
+  assert.equal(dontSeven.bets.dontOdds, 0);
+  const dontMade = play(dont, [roll(6), roll(9), roll(6)]);
+  assert.equal(dontMade.pnl, -10);
+  assert.equal(dontMade.bets.dontOdds, 0);
+});
+
+test("a later rule can put odds back up after a $0 take-down", () => {
+  const custom = plan({
+    id: "custom-odds-back-after-zero",
+    name: "Odds back after take down",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+      }),
+      {
+        id: "nine-odds",
+        when: { kind: "hit", numbers: [9] },
+        action: {
+          kind: "pointOdds",
+          target: "pass",
+          lineSide: "pass",
+          oddsAdjust: "set",
+          amountsByPair: { "6/8": 15 },
+        },
+        note: "",
+      },
+    ],
+  });
+  assert.equal(play(custom, [roll(6)]).bets.passOdds, 0);
+  assert.equal(play(custom, [roll(6), roll(5)]).bets.passOdds, 0);
+  assert.equal(play(custom, [roll(6), roll(9)]).bets.passOdds, 15);
+  assert.equal(play(custom, [roll(6), roll(9), roll(8)]).bets.passOdds, 15);
+});
+
 test("older press rules stay unchanged", () => {
   const custom = plan({
     id: "custom-legacy-press",

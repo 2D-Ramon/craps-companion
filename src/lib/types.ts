@@ -263,8 +263,18 @@ export type CustomStrategy = {
 export type OpenBets = {
   pass: number;
   passOdds: number;
+  /**
+   * A rule took Pass odds down. Stay off until the point is decided
+   * or another rule puts odds back. Missing means not held off.
+   */
+  passOddsHeldOff?: boolean;
   dont: number;
   dontOdds: number;
+  /**
+   * A rule took Don't Pass odds down. Stay off until the point is decided
+   * or another rule puts odds back. Missing means not held off.
+   */
+  dontOddsHeldOff?: boolean;
   place: Partial<Record<Box, number>>;
   buy: Partial<Record<Box, number>>;
   lay: Partial<Record<Box, number>>;

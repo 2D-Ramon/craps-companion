@@ -913,8 +913,13 @@ function applyPointOdds(
   if (!(flat > 0)) return;
   const cur = laying ? bets.dontOdds || 0 : bets.passOdds || 0;
   if (oddsAdjustOf(a) === "set" && named === 0) {
-    if (laying) bets.dontOdds = 0;
-    else bets.passOdds = 0;
+    if (laying) {
+      bets.dontOdds = 0;
+      bets.dontOddsHeldOff = true;
+    } else {
+      bets.passOdds = 0;
+      bets.passOddsHeldOff = true;
+    }
     return;
   }
   if (!(named > 0)) return;
@@ -924,8 +929,13 @@ function applyPointOdds(
   if (cash != null && want > cur) {
     want = Math.min(want, cur + Math.max(0, Math.floor(cash)));
   }
-  if (laying) bets.dontOdds = want;
-  else bets.passOdds = want;
+  if (laying) {
+    bets.dontOdds = want;
+    if (want > 0) delete bets.dontOddsHeldOff;
+  } else {
+    bets.passOdds = want;
+    if (want > 0) delete bets.passOddsHeldOff;
+  }
 }
 
 /** Place or Buy the current point. Raises or creates; never lowers a larger bet. */
@@ -991,6 +1001,8 @@ function applyAction(
       bets.passOdds = 0;
       bets.dont = 0;
       bets.dontOdds = 0;
+      delete bets.passOddsHeldOff;
+      delete bets.dontOddsHeldOff;
       bets.field = 0;
       bets.place = {};
       bets.buy = {};
@@ -1093,21 +1105,23 @@ function maintainLineOdds(
   let left = cash;
   const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true, kind: "pass" as const } : undefined);
   if (next.pass) {
-    if (passBet?.odds && !(next.passOdds > 0)) {
+    if (passBet?.odds && !(next.passOdds > 0) && !next.passOddsHeldOff) {
       next.passOdds = oddsStake(passBet, next.pass, point, table, left);
       if (left != null) left = Math.max(0, left - next.passOdds);
     }
   } else {
     next.passOdds = 0;
+    delete next.passOddsHeldOff;
   }
   const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true, kind: "dont" as const } : undefined);
   if (next.dont) {
-    if (dontBet?.odds && !(next.dontOdds > 0)) {
+    if (dontBet?.odds && !(next.dontOdds > 0) && !next.dontOddsHeldOff) {
       next.dontOdds = oddsStake(dontBet, next.dont, point, table, left);
       if (left != null) left = Math.max(0, left - next.dontOdds);
     }
   } else {
     next.dontOdds = 0;
+    delete next.dontOddsHeldOff;
   }
   return left;
 }
