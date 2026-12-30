@@ -223,25 +223,17 @@ export function ruleStepOf(rule: StrategyRule): number {
 /**
  * Fill missing step numbers on saved rules.
  * Come-out triggers land in Step 1, point-set triggers in Step 2, and every
- * other unnumbered rule becomes its own follow-up step starting at Step 3.
+ * other unnumbered follow-up stays together in Step 3 so legacy and parsed
+ * strategies keep the same-roll behavior they had before numbered steps.
+ * Step 4+ is used only when a rule already stores an explicit step.
  */
 export function assignRuleSteps(rules: StrategyRule[]): StrategyRule[] {
-  const taken = new Set<number>();
-  for (const rule of rules) {
-    const n = Number(rule.step);
-    if (Number.isFinite(n) && n >= 1) taken.add(Math.round(n));
-  }
-  let nextFollow = 3;
   return rules.map((rule) => {
     const n = Number(rule.step);
     if (Number.isFinite(n) && n >= 1) return { ...rule, step: Math.round(n) };
     if (rule.when.kind === "comeout") return { ...rule, step: 1 };
     if (rule.when.kind === "pointSet") return { ...rule, step: 2 };
-    while (taken.has(nextFollow)) nextFollow += 1;
-    const step = nextFollow;
-    taken.add(step);
-    nextFollow += 1;
-    return { ...rule, step };
+    return { ...rule, step: 3 };
   });
 }
 
@@ -1490,7 +1482,15 @@ function maintainDc(next: OpenBets, m: CustomStrategy, table: TableRules, puck: 
       }
     }
   }
-  if (!next.dc) next.dc = betAmount(dc, table);
+  if (!next.dc) {
+    let amt = betAmount(dc, table);
+    const slot: Slot = { target: "dc" };
+    if (left != null) amt = affordablePut(slot, 0, amt, table, left);
+    if (amt > 0) {
+      next.dc = amt;
+      if (left != null) left = Math.max(0, left - putCost(slot, 0, amt, table));
+    }
+  }
   return left;
 }
 
@@ -1545,6 +1545,8 @@ export function afterRoll(
     lay: { ...next.lay },
     comeOn: { ...next.comeOn },
     comeOddsOn: { ...next.comeOddsOn },
+    dcOn: { ...(next.dcOn ?? {}) },
+    dcOddsOn: { ...(next.dcOddsOn ?? {}) },
     hard: { ...(next.hard ?? {}) },
   };
 
@@ -1647,10 +1649,13 @@ export function afterRoll(
 
   if (!puckBefore.on) runStep(1);
 
+  const firstFollowUpAdvance = pointJustSet && activeStep < 3;
   if (pointJustSet) {
     runStep(2);
-    activeStep = Math.max(activeStep, 3);
-    snapshotStep(activeStep);
+    if (activeStep < 3) {
+      activeStep = 3;
+      snapshotStep(activeStep);
+    }
   }
 
   if (call.sevenOut) {
@@ -1681,7 +1686,7 @@ export function afterRoll(
     };
   }
 
-  if (activeStep >= 3) {
+  if (activeStep >= 3 && !firstFollowUpAdvance) {
     const last = lastStrategyStep(m.rules);
     while (activeStep < last && !rulesInStep(m.rules, activeStep).length) {
       activeStep += 1;

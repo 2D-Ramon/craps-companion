@@ -240,11 +240,11 @@ test("a field that is up on the come-out presses when a number hits, and place b
   assert.equal(eleven.bets.place[6] ?? 0, 0);
   const point = play(custom, [pair(5, 6), pair(1, 3)]);
   assert.equal(point.puck.on && point.puck.point, 4);
-  assert.equal(point.bets.field, 20);
+  assert.equal(point.bets.field, 10);
   assert.equal(point.bets.place[6], 12);
   assert.equal(point.bets.place[8], 12);
   const later = play(custom, [pair(5, 6), pair(1, 3), pair(4, 5)]);
-  assert.equal(later.bets.field, 30);
+  assert.equal(later.bets.field, 20);
   assert.equal(later.bets.place[6], 12);
   assert.equal(later.bets.place[8], 12);
 });
@@ -295,49 +295,42 @@ test("rule actions change the bet type they name", () => {
     rules: [
       rule({
         id: "field",
-        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "press", target: "field" },
         note: "",
       }),
       rule({
         id: "buy",
-        step: 3,
         when: { kind: "hit", numbers: [4] },
         action: { kind: "regress", target: "buy", number: 4 },
         note: "",
       }),
       rule({
         id: "hard",
-        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "powerPress", target: "hard", number: 6 },
         note: "",
       }),
       rule({
         id: "pass",
-        step: 3,
         when: { kind: "pointMade" },
         action: { kind: "press", target: "pass" },
         note: "",
       }),
       rule({
         id: "down",
-        step: 3,
         when: { kind: "hit", numbers: [9] },
         action: { kind: "takeDown", target: "come" },
         note: "",
       }),
       rule({
         id: "up",
-        step: 3,
         when: { kind: "hit", numbers: [5] },
         action: { kind: "putUp", target: "place", number: 5 },
         note: "",
       }),
       rule({
         id: "less",
-        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "decrease", target: "place", number: 6 },
         note: "",
@@ -823,10 +816,12 @@ test("putUp uses explicit dollars or table min, and onlyOnPoints can put the bet
     ],
   });
   const on4 = play(named, [roll(4)]);
-  assert.equal(on4.bets.place[6], 12);
-  assert.equal(workingAmount(on4.bets), 10 + 30 + 12);
+  assert.equal(on4.bets.place[6] ?? 0, 0);
+  const on4Next = play(named, [roll(4), roll(9)]);
+  assert.equal(on4Next.bets.place[6], 12);
+  assert.equal(workingAmount(on4Next.bets), 10 + 30 + 12);
 
-  const on5 = play(named, [roll(5)]);
+  const on5 = play(named, [roll(5), roll(9)]);
   assert.equal(on5.bets.place[6] ?? 0, 0);
 
   const blank = plan({
@@ -842,13 +837,14 @@ test("putUp uses explicit dollars or table min, and onlyOnPoints can put the bet
       },
     ],
   });
-  assert.equal(play(blank, [roll(5)]).bets.place[9], 10);
-  assert.equal(play(blank, [roll(6)]).bets.place[9] ?? 0, 0);
+  assert.equal(play(blank, [roll(5)]).bets.place[9] ?? 0, 0);
+  assert.equal(play(blank, [roll(5), roll(8)]).bets.place[9], 10);
+  assert.equal(play(blank, [roll(6), roll(8)]).bets.place[9] ?? 0, 0);
 
   const tight = replayTable({
     strategyId: named.id,
     table,
-    rolls: [roll(4)],
+    rolls: [roll(4), roll(9)],
     customs: [named],
     buyIn: 45,
   });
@@ -1017,35 +1013,30 @@ test("multi-number press, take down, decrease, regress, and power press hit ever
     rules: [
       {
         id: "press",
-        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "press", target: "place", number: 5, numbers: [5, 6, 8] },
         note: "",
       },
       {
         id: "power",
-        step: 3,
         when: { kind: "roll", numbers: [3] },
         action: { kind: "powerPress", target: "hard", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "less",
-        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "decrease", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "min",
-        step: 3,
         when: { kind: "roll", numbers: [12] },
         action: { kind: "regress", target: "buy", number: 4, numbers: [4, 10] },
         note: "",
       },
       {
         id: "down",
-        step: 3,
         when: { kind: "roll", numbers: [9] },
         action: { kind: "takeDown", target: "place", number: 5, numbers: [5, 6] },
         note: "",
@@ -1095,21 +1086,18 @@ test("legacy collect, off, and working stay no-ops even with several numbers", (
     rules: [
       {
         id: "collect",
-        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "sameBet", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "off",
-        step: 3,
         when: { kind: "roll", numbers: [3] },
         action: { kind: "off", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "working",
-        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "working", target: "place", number: 6, numbers: [6, 8] },
         note: "",

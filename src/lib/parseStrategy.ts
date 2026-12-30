@@ -609,9 +609,7 @@ function buildWhen(rule: string, betNumbers: number[]): StrategyWhen {
   const scope = trigger;
   if (/\bseven[-\s]?out\b/.test(rule)) return { kind: "sevenOut" };
   if (/\b(loses?|lost|lose)\b/.test(rule) && !/\bhit/.test(rule)) {
-    let nums = boxesIn(rule);
-    if (!nums.length) nums = uniqNums(numbersIn(stripCounts(rule))).filter((n): n is Box => isBox(n));
-    else nums = uniqNums(nums).filter((n): n is Box => isBox(n));
+    const nums = boxesIn(scope);
     return { kind: "lose", number: nums[0], numbers: nums.length ? nums : undefined };
   }
   if (/\b(point is made|makes the point|made the point)\b/.test(rule)) return { kind: "pointMade" };
@@ -702,6 +700,15 @@ function buildTarget(
     if (/\bcome\s+bets?\b/.test(betText)) return "come";
     return "place";
   };
+  if (when.kind === "lose") {
+    const trigger = splitTriggerAction(rule).trigger || rule;
+    if (/\bfield\b/.test(trigger)) return { target: "field" };
+    if (/\b(?:don't|dont)\s+come\b/.test(trigger)) return { target: "dc" };
+    if (/\bhard\b/.test(trigger)) {
+      const named = boxesIn(trigger).filter(isHardWay);
+      return finishTarget("hard", named.length ? named : whenBoxes);
+    }
+  }
   if (/\bfield\b/.test(spoken)) return { target: "field" };
   if (/\b(?:don't|dont)\s+come\b/.test(spoken)) return finishTarget("dc", actionBoxes);
   if (/\b(?:don't|dont)\b/.test(spoken) && /\bpass\b/.test(spoken)) return { target: "dont" };

@@ -36,7 +36,7 @@ onlyOnPoints: optional point filter on a rule. "If 8 hits when the point is 6, p
 
 Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
 Don't Come (kind dc) is point-on. It wins on 2 or 3, loses on 7 or 11, pushes on 12, and travels to a box. After it travels, 7 wins and the number loses. A Don't Come on a box stays up through a come-out after the point is made.
-"If a bet loses", "if these lose", "if the field loses", and "if hard 6 loses" are when.kind lose.
+"If a bet loses", "if these lose", "if the field loses", and "if hard 6 loses" are when.kind lose. when.numbers for a lose rule come only from the trigger clause, never from the Do. "If the field loses, press $5" targets field. "If don't come loses, press $5" targets dc. "If a bet loses, take down 8" has no when.numbers and takes down Place 8. Never turn a named lose trigger into target all.
 Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
 Three Point Molly = pass with odds on the come-out, plus a come bet with odds while the point is on.
 

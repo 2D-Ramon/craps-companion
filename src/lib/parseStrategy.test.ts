@@ -986,6 +986,30 @@ test("place the point and buy the point keep per-pair amounts", () => {
   assert.deepEqual(flat.rules[0]?.action.amountsByPair, { "4/10": 12, "5/9": 12, "6/8": 12 });
 });
 
+test("lose triggers keep trigger numbers and named Field or Don't Come targets", () => {
+  const hard = parseStrategyText("Place 6 and 8. Hard 6 $10. If hard 6 loses, put up $10 on 4");
+  assert.equal(hard.rules[0]?.when.kind, "lose");
+  assert.deepEqual(hard.rules[0]?.when.numbers, [6]);
+
+  const anyLose = parseStrategyText("Place 6 and 8. If a bet loses, take down 8");
+  assert.equal(anyLose.rules[0]?.when.kind, "lose");
+  assert.deepEqual(anyLose.rules[0]?.when.numbers ?? [], []);
+  assert.equal(anyLose.rules[0]?.action.kind, "takeDown");
+  assert.equal(anyLose.rules[0]?.action.number, 8);
+
+  const field = parseStrategyText("Place 6 and 8. Field $10. If the field loses, press $5");
+  assert.equal(field.rules[0]?.when.kind, "lose");
+  assert.deepEqual(field.rules[0]?.when.numbers ?? [], []);
+  assert.equal(field.rules[0]?.action.target, "field");
+  assert.notEqual(field.rules[0]?.action.target, "all");
+
+  const dc = parseStrategyText("Pass line $10. Don't come $10. If don't come loses, press $5");
+  assert.equal(dc.rules[0]?.when.kind, "lose");
+  assert.deepEqual(dc.rules[0]?.when.numbers ?? [], []);
+  assert.equal(dc.rules[0]?.action.target, "dc");
+  assert.notEqual(dc.rules[0]?.action.target, "all");
+});
+
 test("a hits-count rule with no named hit numbers is left unparsed", () => {
   const p = parseStrategyText("After 2 hits while point is 4 or 10, put up $5 hard 6");
   assert.equal(

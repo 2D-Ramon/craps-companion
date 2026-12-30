@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { replayTable } from "./lastRoll";
-import { draftFromCustom, parseInstructions } from "./parseStrategy";
+import { draftFromCustom, parseInstructions, parseStrategyText } from "./parseStrategy";
+import { workingAmount } from "./payouts";
 import { writeCustom } from "./sessionPersist";
 import { migrateCustom, ruleStepOf } from "./strategyEngine";
 import type { CustomStrategy, Die, Roll, StartBet, TableRules, Total } from "./types";
@@ -334,22 +335,22 @@ test("legacy saved strategies without step numbers migrate into Step 1/2/3/4 and
   assert.equal(ruleStepOf(migrated.rules[0]!), 1);
   assert.equal(ruleStepOf(migrated.rules[1]!), 2);
   assert.equal(ruleStepOf(migrated.rules[2]!), 3);
-  assert.equal(ruleStepOf(migrated.rules[3]!), 4);
+  assert.equal(ruleStepOf(migrated.rules[3]!), 3);
 
   const saved = writeCustom([], migrated, undefined, 9, "custom-legacy-steps");
   assert.deepEqual(
     saved.saved.rules.map((rule) => rule.step),
-    [1, 2, 3, 4],
+    [1, 2, 3, 3],
   );
   const reloaded = migrateCustom(saved.saved);
   assert.deepEqual(
     reloaded.rules.map((rule) => rule.step),
-    [1, 2, 3, 4],
+    [1, 2, 3, 3],
   );
   const draft = draftFromCustom(saved.saved);
   assert.deepEqual(
     draft.rules.map((rule) => rule.step),
-    [1, 2, 3, 4],
+    [1, 2, 3, 3],
   );
   const edited = writeCustom(
     saved.customs,
@@ -378,4 +379,124 @@ test("legacy saved strategies without step numbers migrate into Step 1/2/3/4 and
   });
   assert.ok(parsedMigrated.rules.every((rule) => (rule.step ?? 0) >= 1));
   assert.equal(parsedMigrated.comeout.some((b) => b.kind === "pass"), true);
+});
+
+test("made point keeps Step 3 hit counts so the 4th hit still regresses", () => {
+  const custom: CustomStrategy = {
+    id: "custom-made-point-hits",
+    name: "Made point hits",
+    createdAt: 1,
+    instructions: [],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 5, dollars: 15 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 18 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 18 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 15 }),
+    ],
+    rules: [
+      {
+        id: "regress-4",
+        step: 3,
+        when: { kind: "hitsCount", numbers: [5, 6, 8, 9], hits: 4, hitsMode: "total", hitsCountOnly: "any" },
+        action: { kind: "regress", target: "place", number: 5, numbers: [5, 6, 8, 9] },
+        note: "",
+      },
+      {
+        id: "press-later",
+        step: 4,
+        when: { kind: "hit", numbers: [5, 6, 8, 9] },
+        action: { kind: "press", target: "place", number: 5, numbers: [5, 6, 8, 9], pressAmount: 5 },
+        note: "",
+      },
+    ],
+  };
+  const beforeFourth = play(custom, [6, 5, 8, 6, 4], 2000, tudyTable);
+  assert.equal(beforeFourth.puck.on && beforeFourth.puck.point, 4);
+  assert.equal(beforeFourth.hits.activeStep, 3);
+  const fourth = play(custom, [6, 5, 8, 6, 4, 9], 2000, tudyTable);
+  assert.equal(fourth.bets.place[5], 15);
+  assert.equal(fourth.bets.place[6], 18);
+  assert.equal(fourth.bets.place[8], 18);
+  assert.equal(fourth.bets.place[9], 15);
+  assert.equal(fourth.hits.activeStep, 4);
+});
+
+test("parsed place 6 and 8 press rules stay together in Step 3 and both fire", () => {
+  const parsed = parseStrategyText("Place 6 and 8. If 6 hits, press $5. If 8 hits, press $5.");
+  const custom = migrateCustom({
+    id: "custom-parsed-both-press",
+    name: parsed.name,
+    createdAt: 1,
+    instructions: parsed.instructions,
+    comeout: parsed.comeout,
+    point: parsed.point,
+    rules: parsed.rules,
+  });
+  assert.equal(custom.rules.length, 2);
+  assert.deepEqual(
+    custom.rules.map((rule) => rule.step),
+    [3, 3],
+  );
+  const six = play(custom, [5, 6]);
+  assert.equal(six.bets.place[6], 18);
+  const eight = play(custom, [5, 8]);
+  assert.equal(eight.bets.place[8], 18);
+});
+
+test("Step 3 roll rule waits until the roll after the point is set", () => {
+  const custom: CustomStrategy = {
+    id: "custom-step3-waits",
+    name: "Step 3 waits",
+    createdAt: 1,
+    instructions: [],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "roll-6",
+        step: 3,
+        when: { kind: "roll", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6, pressAmount: 6 },
+        note: "",
+      },
+    ],
+  };
+  const set = play(custom, [6]);
+  assert.equal(set.puck.on && set.puck.point, 6);
+  assert.equal(set.bets.place[6], 12);
+  const pointFive = play(custom, [5]);
+  assert.equal(pointFive.bets.place[6], 12);
+  const nextSix = play(custom, [5, 6]);
+  assert.equal(nextSix.bets.place[6], 18);
+});
+
+test("Don't Come lay odds spend the pocket so Step 3 cannot put up Place 8", () => {
+  const custom: CustomStrategy = {
+    id: "custom-dc-odds-pocket",
+    name: "DC odds pocket",
+    createdAt: 1,
+    instructions: [],
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    point: [bet({ kind: "dc", phase: "point", dollars: 10, odds: true })],
+    rules: [
+      {
+        id: "put-8",
+        step: 3,
+        when: { kind: "roll", numbers: [5] },
+        action: { kind: "putUp", target: "place", number: 8, dollars: 30 },
+        note: "",
+      },
+    ],
+  };
+  const point = play(custom, [6], 80);
+  assert.equal(point.bets.pass, 10);
+  assert.equal(point.bets.dc, 10);
+  assert.equal(workingAmount(point.bets), 20);
+
+  const traveled = play(custom, [6, 5], 80);
+  assert.equal(traveled.bets.dcOn?.[5], 10);
+  assert.equal(traveled.bets.dcOddsOn?.[5], 60);
+  assert.equal(traveled.bets.place[8] ?? 0, 0);
+  assert.ok(workingAmount(traveled.bets) <= 80);
 });
