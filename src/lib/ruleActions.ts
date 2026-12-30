@@ -32,6 +32,8 @@ export const EMPTY_NUMBERS_SAVE_ERROR =
 export const EMPTY_PAIR_AMOUNTS_WARNING = "Enter at least one amount for 4/10, 5/9, or 6/8";
 export const EMPTY_PAIR_AMOUNTS_SAVE_ERROR =
   "Enter at least one amount on every Odds on the point or Bet the point number rule.";
+export const ADD_ODDS_ZERO_WARNING = "$0 only works with Set odds to";
+export const ADD_ODDS_ZERO_SAVE_ERROR = "$0 only works with Set odds to on every Add odds rule.";
 
 export const ODDS_PAIR_KEYS: OddsPair[] = ["4/10", "5/9", "6/8"];
 
@@ -109,13 +111,51 @@ export function cleanAmountsByPair(raw: unknown): OddsByPoint | undefined {
   return next;
 }
 
+/**
+ * Keep Odds on the point pair amounts, including an explicit 0.
+ * A missing, blank, or non-numeric pair stays out so blank and 0 remain distinct.
+ */
+export function cleanPointOddsAmounts(raw: unknown): OddsByPoint | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = raw as Record<string, unknown>;
+  const next: OddsByPoint = {};
+  for (const key of ODDS_PAIR_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
+    const value = src[key];
+    if (value == null || value === "") continue;
+    const n = Number(value);
+    if (Number.isFinite(n) && n >= 0) next[key] = Math.round(n);
+  }
+  return next;
+}
+
 export function pairAmountsMissing(action: StrategyAction): boolean {
   if (!isPointDoKind(action.kind)) return false;
+  if (action.kind === "pointOdds" && oddsAdjustOf(action) === "set") {
+    const amounts = cleanPointOddsAmounts(action.amountsByPair);
+    return !amounts || ODDS_PAIR_KEYS.every((key) => amounts[key] == null);
+  }
   const amounts = cleanAmountsByPair(action.amountsByPair);
   return !amounts || ODDS_PAIR_KEYS.every((key) => !(amounts[key] && amounts[key]! > 0));
 }
 
-export function pairAmountsLabel(amounts: OddsByPoint | undefined): string {
+/** Add odds cannot use $0. That take-down belongs to Set odds to. */
+export function addOddsZeroInvalid(action: StrategyAction): boolean {
+  if (action.kind !== "pointOdds" || oddsAdjustOf(action) !== "add") return false;
+  const amounts = cleanPointOddsAmounts(action.amountsByPair);
+  return Boolean(amounts && ODDS_PAIR_KEYS.some((key) => amounts[key] === 0));
+}
+
+export function pairAmountsLabel(
+  amounts: OddsByPoint | undefined,
+  opts?: { zeroMeansDown?: boolean },
+): string {
+  if (opts?.zeroMeansDown) {
+    const clean = cleanPointOddsAmounts(amounts) ?? {};
+    return ODDS_PAIR_KEYS.filter((key) => clean[key] != null)
+      .map((key) => (clean[key] === 0 ? `${key} take down` : `${key} $${clean[key]}`))
+      .join(", ");
+  }
   const clean = cleanAmountsByPair(amounts) ?? {};
   return ODDS_PAIR_KEYS.filter((key) => (clean[key] ?? 0) > 0)
     .map((key) => `${key} $${clean[key]}`)
@@ -130,7 +170,7 @@ export function defaultPointOddsAction(
     kind: "pointOdds",
     target: lineSide === "dontPass" ? "dont" : "pass",
     lineSide,
-    amountsByPair: cleanAmountsByPair(extra.amountsByPair) ?? {},
+    amountsByPair: cleanPointOddsAmounts(extra.amountsByPair) ?? {},
     oddsAdjust: extra.oddsAdjust === "add" ? "add" : "set",
   };
   return action;
@@ -356,6 +396,7 @@ export function withRuleActions(rule: StrategyRule, actions: StrategyAction[]): 
 export function actionDoProblem(action: StrategyAction): string | null {
   if (putUpMissingBets(action)) return EMPTY_PUT_UP_WARNING;
   if (numberedTargetMissingNumbers(action)) return EMPTY_NUMBERS_WARNING;
+  if (addOddsZeroInvalid(action)) return ADD_ODDS_ZERO_WARNING;
   if (pairAmountsMissing(action)) return EMPTY_PAIR_AMOUNTS_WARNING;
   return null;
 }
@@ -374,6 +415,9 @@ export function rulesSaveError(rules: StrategyRule[]): string | null {
   }
   if (rules.some((rule) => ruleActions(rule).some((action) => numberedTargetMissingNumbers(action)))) {
     return EMPTY_NUMBERS_SAVE_ERROR;
+  }
+  if (rules.some((rule) => ruleActions(rule).some((action) => addOddsZeroInvalid(action)))) {
+    return ADD_ODDS_ZERO_SAVE_ERROR;
   }
   if (rules.some((rule) => ruleActions(rule).some((action) => pairAmountsMissing(action)))) {
     return EMPTY_PAIR_AMOUNTS_SAVE_ERROR;

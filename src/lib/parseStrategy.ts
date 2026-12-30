@@ -20,7 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
-import { cleanAmountsByPair, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
+import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -322,6 +322,34 @@ function wordForBox(box: Box): string {
   return ({ 4: "four", 5: "five", 6: "six", 8: "eight", 9: "nine", 10: "ten" } as Record<Box, string>)[box];
 }
 
+const TAKE_DOWN_DET = "(?:all\\s+(?:my|our|the)|my|our|the|all)";
+const TAKE_DOWN_SIDE = "(?:(?:don't|dont)\\s+pass|lay|pass(?:\\s+line)?)";
+const TAKE_DOWN_ODDS = `(?:${TAKE_DOWN_DET}\\s+)?(?:${TAKE_DOWN_SIDE}\\s+)?odds`;
+
+function takePointOddsDown(t: string): boolean {
+  return (
+    new RegExp(`\\bremove\\s+${TAKE_DOWN_ODDS}\\b`).test(t) ||
+    new RegExp(`\\btake\\s+${TAKE_DOWN_ODDS}\\s+down\\b`).test(t) ||
+    new RegExp(`\\btake\\s+down\\s+${TAKE_DOWN_ODDS}\\b`).test(t)
+  );
+}
+
+function takeDownNamesDont(t: string): boolean {
+  return /\b(?:don't|dont)\s+pass\b/.test(t) || /\blay\b/.test(t);
+}
+
+function takeDownNamesPass(t: string): boolean {
+  return /\bpass\b/.test(t) && !/\b(?:don't|dont)\s+pass\b/.test(t);
+}
+
+function strategyHasDontLine(comeout: StartBet[], point: StartBet[]): boolean {
+  return [...comeout, ...point].some((b) => b.kind === "dont");
+}
+
+function strategyHasPassLine(comeout: StartBet[], point: StartBet[]): boolean {
+  return [...comeout, ...point].some((b) => b.kind === "pass");
+}
+
 function pointDoKind(t: string): "pointOdds" | "betPoint" | null {
   if (/\bodds\b/.test(t) && pointOddsAnchored(t)) return "pointOdds";
   if (/\bplace\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
@@ -342,7 +370,7 @@ function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefine
       rememberPair(found, pairFromPhrase(m[2] ?? ""), Number(m[1] ?? 0));
     }
   }
-  if (Object.keys(found).length) return cleanAmountsByPair(found);
+  if (Object.keys(found).length) return cleanPointOddsAmounts(found);
   if (loose.length === 1 && loose[0]! > 0) {
     const n = Math.round(loose[0]!);
     return { "4/10": n, "5/9": n, "6/8": n };
@@ -350,15 +378,31 @@ function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefine
   return undefined;
 }
 
-function pointDoAction(tagged: string, body: string, loose: number[]): StrategyAction | null {
+function pointDoAction(
+  tagged: string,
+  body: string,
+  loose: number[],
+  line?: { pass: boolean; dont: boolean },
+): StrategyAction | null {
   const kind = pointDoKind(body) ?? pointDoKind(tagged);
   if (!kind) return null;
-  const amountsByPair = pointDoAmounts(tagged, loose);
+  const takeDown = kind === "pointOdds" && (takePointOddsDown(body) || takePointOddsDown(tagged));
+  const amountsByPair = takeDown
+    ? { "4/10": 0, "5/9": 0, "6/8": 0 }
+    : pointDoAmounts(tagged, loose);
   if (kind === "pointOdds") {
-    const dont =
+    const namedDont =
       (/\b(?:don't|dont)\b/.test(body) && /\bpass\b/.test(body)) ||
       (/\blay\b/.test(tagged) && /\bodds\b/.test(tagged));
-    const add = /\b(?:add|more|raise|increase)\b/.test(body);
+    const namedPass = takeDownNamesPass(body) || takeDownNamesPass(tagged);
+    const dont = takeDown
+      ? takeDownNamesDont(body) || takeDownNamesDont(tagged)
+        ? true
+        : namedPass
+          ? false
+          : Boolean(line?.dont && !line?.pass)
+      : namedDont;
+    const add = !takeDown && /\b(?:add|more|raise|increase)\b/.test(body);
     return defaultPointOddsAction({
       lineSide: dont ? "dontPass" : "pass",
       amountsByPair,
@@ -375,6 +419,9 @@ function stripPointDoPhrases(t: string): string {
   const pair = `(?:${PAIR_SRC})`;
   return t
     .replace(/\b(?:put\s+)?(?:«\d+»\s*)?odds(?:\s+of)?(?:\s*«\d+»)?\s+(?:behind|on)\s+(?:the\s+)?point\b/gi, " ")
+    .replace(new RegExp(`\\b(?:remove|take(?:\\s+down)?)\\s+${TAKE_DOWN_ODDS}(?:\\s+down)?\\b`, "gi"), " ")
+    .replace(new RegExp(`\\btake\\s+${TAKE_DOWN_ODDS}\\s+down\\b`, "gi"), " ")
+    .replace(new RegExp(`\\btake\\s+down\\s+${TAKE_DOWN_ODDS}\\b`, "gi"), " ")
     .replace(/\blay\s+(?:«\d+»\s*)?odds\b/gi, " ")
     .replace(/\b(?:place|buy)\s+(?:the\s+)?point(?:\s+number)?\b/gi, " ")
     .replace(new RegExp(`«\\d+»\\s*(?:odds\\s+)?(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi"), " ")
@@ -951,7 +998,10 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     if (explicit) carried = explicit;
     else if (hasPointLanguage(body) || scoped.points) carried = phase;
 
-    const pointDo = pointDoAction(tagged, body, bound.loose);
+    const pointDo = pointDoAction(tagged, body, bound.loose, {
+      pass: pass || strategyHasPassLine(comeout, point),
+      dont: dont || strategyHasDontLine(comeout, point),
+    });
     const spokenBets = pointDo ? stripPointDoPhrases(body) : body;
     const split = splitBetAndRule(pointDo ? spokenBets : body);
     const scopedAct = scoped.points ? actionKind(body) : null;
@@ -1184,6 +1234,8 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     } else name = "";
   }
 
+  alignTakeDownLineSide(rules, comeout, point, pass, dont);
+
   return {
     name,
     pass,
@@ -1196,6 +1248,40 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     instructions: raw.trim() ? [raw.trim()] : [],
     unparsed,
   };
+}
+
+function isTakeDownPointOdds(action: StrategyAction): boolean {
+  if (action.kind !== "pointOdds" || action.oddsAdjust === "add") return false;
+  const amounts = action.amountsByPair;
+  return Boolean(
+    amounts && amounts["4/10"] === 0 && amounts["5/9"] === 0 && amounts["6/8"] === 0,
+  );
+}
+
+/** A take-down that did not name a side follows the strategy's only line bet. */
+function alignTakeDownLineSide(
+  rules: StrategyRule[],
+  comeout: StartBet[],
+  point: StartBet[],
+  pass: boolean,
+  dont: boolean,
+) {
+  const hasDont = dont || strategyHasDontLine(comeout, point);
+  const hasPass = pass || strategyHasPassLine(comeout, point);
+  if (!hasDont || hasPass) return;
+  for (const rule of rules) {
+    const actions = rule.actions?.length ? rule.actions : [rule.action];
+    let changed = false;
+    for (const action of actions) {
+      if (!isTakeDownPointOdds(action)) continue;
+      if (takeDownNamesPass(rule.note)) continue;
+      if (action.lineSide === "dontPass" && action.target === "dont") continue;
+      action.lineSide = "dontPass";
+      action.target = "dont";
+      changed = true;
+    }
+    if (changed && rule.actions?.length) rule.action = rule.actions[0]!;
+  }
 }
 
 function displayOf(ruleBody: string, display: string): string {
@@ -1366,6 +1452,7 @@ export function parseInstructions(clips: string[]): ParsedStrategy {
     acc = mergeParsed(acc, parseStrategyText(clip));
   }
   if (!acc.name) acc.name = "Custom";
+  alignTakeDownLineSide(acc.rules, acc.comeout, acc.point, acc.pass, acc.dont);
   return acc;
 }
 

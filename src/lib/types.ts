@@ -219,7 +219,9 @@ export type StrategyAction = {
   bets?: PutUpBetSpec[];
   /**
    * Pair amounts for Odds on the point and Bet the point number.
-   * A missing or 0 pair means that point pair does nothing.
+   * A missing pair means that point pair does nothing.
+   * On Odds on the point in Set mode, 0 takes the odds down on that pair.
+   * On Bet the point number, 0 still means that pair does nothing.
    */
   amountsByPair?: OddsByPoint;
   /** Which line Odds on the point backs. Missing means Pass line. */
@@ -261,8 +263,18 @@ export type CustomStrategy = {
 export type OpenBets = {
   pass: number;
   passOdds: number;
+  /**
+   * A rule took Pass odds down. Stay off until the point is decided
+   * or another rule puts odds back. Missing means not held off.
+   */
+  passOddsHeldOff?: boolean;
   dont: number;
   dontOdds: number;
+  /**
+   * A rule took Don't Pass odds down. Stay off until the point is decided
+   * or another rule puts odds back. Missing means not held off.
+   */
+  dontOddsHeldOff?: boolean;
   place: Partial<Record<Box, number>>;
   buy: Partial<Record<Box, number>>;
   lay: Partial<Record<Box, number>>;

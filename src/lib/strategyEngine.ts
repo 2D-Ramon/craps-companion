@@ -35,6 +35,7 @@ import type { RollCall } from "./puck";
 import {
   actionBoxes as numberedActionBoxes,
   cleanAmountsByPair,
+  cleanPointOddsAmounts,
   cleanPutUpBets,
   isNumberedTarget,
   isPointDoKind,
@@ -135,7 +136,7 @@ export function cleanAction(raw: StrategyAction): StrategyAction {
     action.kind = "pointOdds";
     action.lineSide = lineSide;
     action.target = lineSide === "dontPass" ? "dont" : "pass";
-    action.amountsByPair = cleanAmountsByPair(raw.amountsByPair) ?? {};
+    action.amountsByPair = cleanPointOddsAmounts(raw.amountsByPair) ?? {};
     action.oddsAdjust = oddsAdjustOf(raw);
     delete action.pointBetKind;
     delete action.number;
@@ -416,7 +417,7 @@ export function actionLabel(a: StrategyAction): string {
   if (a.kind === "working") return `Mark ${tgt} working`;
   if (a.kind === "reset") return "Reset to starting bets";
   if (a.kind === "pointOdds") {
-    const pairs = pairAmountsLabel(a.amountsByPair);
+    const pairs = pairAmountsLabel(a.amountsByPair, { zeroMeansDown: oddsAdjustOf(a) === "set" });
     const inside = pairs ? ` (${pairs})` : "";
     const dont = lineSideOf(a) === "dontPass";
     if (oddsAdjustOf(a) === "add") {
@@ -888,6 +889,13 @@ function pairAmountFor(action: StrategyAction, point: Box): number {
   return named && named > 0 ? named : 0;
 }
 
+/** Named Odds on the point amount, or undefined when that pair is blank. 0 is a real amount. */
+function pointOddsAmountFor(action: StrategyAction, point: Box): number | undefined {
+  const amounts = cleanPointOddsAmounts(action.amountsByPair);
+  const named = amounts?.[oddsPairFor(point)];
+  return named == null ? undefined : named;
+}
+
 /** Set or add Pass / Don't Pass odds for the current point pair. */
 function applyPointOdds(
   a: StrategyAction,
@@ -898,20 +906,36 @@ function applyPointOdds(
   cash?: number,
 ) {
   if (!puckOn || point == null) return;
-  const named = pairAmountFor(a, point);
-  if (!named) return;
+  const named = pointOddsAmountFor(a, point);
+  if (named == null) return;
   const laying = lineSideOf(a) === "dontPass";
   const flat = laying ? bets.dont || 0 : bets.pass || 0;
   if (!(flat > 0)) return;
   const cur = laying ? bets.dontOdds || 0 : bets.passOdds || 0;
+  if (oddsAdjustOf(a) === "set" && named === 0) {
+    if (laying) {
+      bets.dontOdds = 0;
+      bets.dontOddsHeldOff = true;
+    } else {
+      bets.passOdds = 0;
+      bets.passOddsHeldOff = true;
+    }
+    return;
+  }
+  if (!(named > 0)) return;
   const max = maxOddsAmount(flat, point, table, laying);
   let want = oddsAdjustOf(a) === "add" ? cur + named : named;
   want = Math.min(Math.max(0, Math.round(want)), max);
   if (cash != null && want > cur) {
     want = Math.min(want, cur + Math.max(0, Math.floor(cash)));
   }
-  if (laying) bets.dontOdds = want;
-  else bets.passOdds = want;
+  if (laying) {
+    bets.dontOdds = want;
+    if (want > 0) delete bets.dontOddsHeldOff;
+  } else {
+    bets.passOdds = want;
+    if (want > 0) delete bets.passOddsHeldOff;
+  }
 }
 
 /** Place or Buy the current point. Raises or creates; never lowers a larger bet. */
@@ -977,6 +1001,8 @@ function applyAction(
       bets.passOdds = 0;
       bets.dont = 0;
       bets.dontOdds = 0;
+      delete bets.passOddsHeldOff;
+      delete bets.dontOddsHeldOff;
       bets.field = 0;
       bets.place = {};
       bets.buy = {};
@@ -1079,21 +1105,23 @@ function maintainLineOdds(
   let left = cash;
   const passBet = planBet(m, "pass") ?? (next.pass ? { odds: true, kind: "pass" as const } : undefined);
   if (next.pass) {
-    if (passBet?.odds && !(next.passOdds > 0)) {
+    if (passBet?.odds && !(next.passOdds > 0) && !next.passOddsHeldOff) {
       next.passOdds = oddsStake(passBet, next.pass, point, table, left);
       if (left != null) left = Math.max(0, left - next.passOdds);
     }
   } else {
     next.passOdds = 0;
+    delete next.passOddsHeldOff;
   }
   const dontBet = planBet(m, "dont") ?? (next.dont ? { odds: true, kind: "dont" as const } : undefined);
   if (next.dont) {
-    if (dontBet?.odds && !(next.dontOdds > 0)) {
+    if (dontBet?.odds && !(next.dontOdds > 0) && !next.dontOddsHeldOff) {
       next.dontOdds = oddsStake(dontBet, next.dont, point, table, left);
       if (left != null) left = Math.max(0, left - next.dontOdds);
     }
   } else {
     next.dontOdds = 0;
+    delete next.dontOddsHeldOff;
   }
   return left;
 }
