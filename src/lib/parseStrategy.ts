@@ -183,9 +183,34 @@ function hitsModeIn(t: string): "total" | "each" | undefined {
 }
 
 function hitsCountOnlyIn(t: string): "bet" | "any" | undefined {
-  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only)\b/.test(t)) return "bet";
+  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only|on my numbers)\b/.test(t)) return "bet";
   if (/\b(?:any of|whether or not i have a bet|any picked number)\b/.test(t)) return "any";
   return undefined;
+}
+
+/** Add-by press amount. "press to $30" stays unset so the old unparsed flag still fires. */
+function pressAmountIn(tagged: string): number | undefined {
+  if (/\bpress\s+to\b/.test(tagged)) return undefined;
+  const lead = tagged.match(/\b(?:press|increase)(?:\s+by)?\s*«(\d+)»/);
+  if (lead) {
+    const n = Number(lead[1]);
+    return n > 0 ? n : undefined;
+  }
+  const trail = tagged.match(/«(\d+)»\s*(?:press|increase)\b/);
+  if (trail) {
+    const n = Number(trail[1]);
+    return n > 0 ? n : undefined;
+  }
+  return undefined;
+}
+
+function stripPressAmount(tagged: string, amount: number | undefined): string {
+  if (!amount) return tagged;
+  return tagged
+    .replace(new RegExp(`\\b(?:press|increase)(?:\\s+by)?\\s*«${amount}»`), " press ")
+    .replace(new RegExp(`«${amount}»\\s*(?:press|increase)\\b`), " press ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function withoutHardPhrases(t: string): string {
@@ -987,7 +1012,9 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       pointDoClause || layOddsFallback ? { rest: tagged, oddsByPoint: null } : extractByPointOdds(tagged);
     const spokenOdds = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
     const scoped = extractPointScope(spokenOdds);
-    const spoken = scoped.points ? scoped.rest : spokenOdds;
+    const spokenRaw = scoped.points ? scoped.rest : spokenOdds;
+    const spokenPress = pressAmountIn(spokenRaw);
+    const spoken = spokenPress ? stripPressAmount(spokenRaw, spokenPress) : spokenRaw;
     const money = bookMoney(spoken);
     const bound = bindAmounts(spoken);
     const body = bound.text;
@@ -1200,17 +1227,27 @@ export function parseStrategyText(raw: string): ParsedStrategy {
             target.target = "this";
           }
           const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
+          const pressAmount = act === "press" ? pressAmountIn(tagged) : undefined;
           rules.push({
             id: rid(),
             when,
-            action: { kind: act, ...target, ...(dollars ? { dollars } : {}) },
+            action: {
+              kind: act,
+              ...target,
+              ...(dollars ? { dollars } : {}),
+              ...(pressAmount ? { pressAmount } : {}),
+            },
             note: raw.trim(),
           });
           madeRule = true;
           if (!(act === "putUp" && scoped.points)) {
             ensureTargetBet(target, when, comeout, point, phase);
           }
-          if (/\$\d+/.test(ruleSlice(display, ruleText)) && !(act === "putUp" && dollars)) {
+          if (
+            /\$\d+/.test(ruleSlice(display, ruleText)) &&
+            !(act === "putUp" && dollars) &&
+            !(act === "press" && pressAmount)
+          ) {
             unparsed.push(ruleSlice(display, ruleText));
           }
         }

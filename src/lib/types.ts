@@ -212,6 +212,12 @@ export type StrategyAction = {
   /** Exact put-up wager. Missing means table min. */
   dollars?: number;
   /**
+   * Dollars to add to each targeted bet on a Press.
+   * Missing keeps the older full press, which adds one table unit.
+   * 0 means a new Press whose amount is still blank.
+   */
+  pressAmount?: number;
+  /**
    * Extra Put up bets on the same rule. Missing keeps the single-bet
    * `target` / `number` / `numbers` / `dollars` shape used by saved strategies
    * and the parser. An empty array means the rule has no bets yet.
