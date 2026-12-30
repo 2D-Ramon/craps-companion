@@ -28,6 +28,17 @@
   height: 44px;
 }
 
+.sb-press-amount {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.4rem;
+}
+
+.sb-press-amount input {
+  min-height: 44px;
+  height: 44px;
+}
+
 .sb-do {
   display: flex;
   flex-direction: column;

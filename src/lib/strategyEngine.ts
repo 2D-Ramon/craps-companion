@@ -29,8 +29,10 @@ import {
   hardRollResult,
   maxOddsAmount,
   upFrontPutCost,
+  upFrontVigCharge,
   workingAmount,
 } from "./payouts";
+import { flattenPointGroups, groupPointBets } from "./pointGroups";
 import type { RollCall } from "./puck";
 import {
   actionBoxes as numberedActionBoxes,
@@ -123,9 +125,15 @@ export function cleanAction(raw: StrategyAction): StrategyAction {
     raw.kind === "putUp" && raw.dollars != null && Number(raw.dollars) > 0
       ? Math.round(Number(raw.dollars))
       : undefined;
+  const pressAmount =
+    raw.kind === "press" && raw.pressAmount != null && Number.isFinite(Number(raw.pressAmount))
+      ? Math.max(0, Math.round(Number(raw.pressAmount)))
+      : undefined;
   const action = { ...raw };
   if (dollars) action.dollars = dollars;
   else delete action.dollars;
+  if (raw.kind === "press" && pressAmount != null) action.pressAmount = pressAmount;
+  else delete action.pressAmount;
   if (raw.kind === "putUp" && Array.isArray(raw.bets)) {
     action.bets = cleanPutUpBets(raw.bets);
   } else {
@@ -299,6 +307,19 @@ export function pocketCash(bankroll: number, bets: OpenBets): number {
   return Math.max(0, Math.floor(bankroll - workingAmount(bets)));
 }
 
+/** Pocket left after later chips and up-front vig, from a known starting pocket. */
+function pocketAfter(
+  startCash: number | undefined,
+  startBets: OpenBets,
+  nowBets: OpenBets,
+  table: TableRules,
+): number | undefined {
+  if (startCash == null) return undefined;
+  const spent = workingAmount(nowBets) - workingAmount(startBets);
+  const vig = upFrontVigCharge(startBets, nowBets, table);
+  return Math.max(0, startCash - spent - vig);
+}
+
 export function kindLabel(kind: BetKind, number?: number): string {
   if (kind === "pass") return "Pass line";
   if (kind === "dont") return "Don't Pass";
@@ -396,7 +417,10 @@ export function actionTargetLabel(a: StrategyAction): string {
 
 export function actionLabel(a: StrategyAction): string {
   const tgt = actionTargetLabel(a);
-  if (a.kind === "press") return `Press ${tgt}`;
+  if (a.kind === "press") {
+    const amt = a.pressAmount && a.pressAmount > 0 ? ` $${Math.round(a.pressAmount)}` : "";
+    return amt ? `Press${amt} (${tgt})` : `Press ${tgt}`;
+  }
   if (a.kind === "powerPress") return `Power press ${tgt}`;
   if (a.kind === "regress") return `Regress ${tgt} to min`;
   if (a.kind === "decrease") return `Decrease ${tgt}`;
@@ -473,30 +497,54 @@ export function betAmount(b: StartBet, table: TableRules): number {
   return table.min * u;
 }
 
+function startBetSlot(b: StartBet): Slot | null {
+  if (b.kind === "pass" || b.kind === "dont" || b.kind === "field") return { target: b.kind };
+  if (b.kind === "come") return b.number ? { target: "come", box: b.number } : { target: "come" };
+  if ((b.kind === "place" || b.kind === "buy" || b.kind === "lay" || b.kind === "hard") && b.number) {
+    return { target: b.kind, box: b.number };
+  }
+  return null;
+}
+
 function applyStartList(
   bets: OpenBets,
   list: StartBet[],
   table: TableRules,
   puckOn: boolean,
   point?: Box,
-) {
+  cash?: number,
+): number | undefined {
+  let left = cash;
   for (const b of list) {
     const onComeout = !puckOn;
-    const amt = betAmount(b, table);
+    let amt = betAmount(b, table);
     if (b.onPoints?.length) {
       if (!puckOn || point == null || !b.onPoints.includes(point)) continue;
     }
     // Come is a point-on bet. It can sit in either list and still waits for a point.
     if (b.kind === "come") {
       if (!puckOn) continue;
-      if (!bets.come) bets.come = amt;
+      if (!bets.come) {
+        const slot: Slot = { target: "come" };
+        if (left != null) amt = affordablePut(slot, 0, amt, table, left);
+        if (amt > 0) {
+          bets.come = amt;
+          if (left != null) left = Math.max(0, left - putCost(slot, 0, amt, table));
+        }
+      }
       continue;
     }
     // Hard ways stay off on the come-out unless this bet is marked working.
     if (b.kind === "hard" && isHardWay(b.number)) {
       if (!puckOn && !b.workingComeout) continue;
       bets.hard = bets.hard ?? {};
-      bets.hard[b.number] = amt;
+      const slot: Slot = { target: "hard", box: b.number };
+      const cur = bets.hard[b.number] ?? 0;
+      if (left != null && amt > cur) amt = affordablePut(slot, cur, amt, table, left);
+      if (amt > 0) {
+        bets.hard[b.number] = amt;
+        if (left != null) left = Math.max(0, left - putCost(slot, cur, amt, table));
+      }
       continue;
     }
     if (b.phase === "point" && onComeout) continue;
@@ -510,13 +558,19 @@ function applyStartList(
     ) {
       continue;
     }
+    const slot = startBetSlot(b);
+    const cur = slot ? readSlot(bets, slot) : 0;
+    if (left != null && slot && amt > cur) amt = affordableStart(slot, cur, amt, table, left);
+    if (amt <= 0 && cur <= 0) continue;
     if (b.kind === "pass") bets.pass = amt;
     if (b.kind === "dont") bets.dont = amt;
     if (b.kind === "field") bets.field = amt;
     if (b.kind === "place" && b.number) bets.place[b.number] = amt;
     if (b.kind === "buy" && b.number) bets.buy[b.number] = amt;
     if (b.kind === "lay" && b.number) bets.lay[b.number] = amt;
+    if (left != null && slot) left = Math.max(0, left - putCost(slot, cur, amt, table));
   }
+  return left;
 }
 
 export function seedFromPlan(
@@ -719,11 +773,94 @@ function affordablePut(slot: Slot, cur: number, want: number, table: TableRules,
   return unit;
 }
 
+/** Starting Place, Buy, and Lay bets step down by table unit only when the entered amount does not fit. */
+function affordableStart(slot: Slot, cur: number, want: number, table: TableRules, cash: number): number {
+  const unit = pressTableUnit(slot);
+  if (unit <= 1) return affordablePut(slot, cur, want, table, cash);
+  if (putCost(slot, cur, want, table) <= cash) return want;
+  let next = Math.floor(want / unit) * unit;
+  if (next >= want) next -= unit;
+  while (next > cur && putCost(slot, cur, next, table) > cash) next -= unit;
+  if (next <= cur) return cur;
+  if (slot.target === "buy" && slot.box && next < buyMinBet(slot.box, table.min)) return cur;
+  if (slot.target === "lay" && next < table.min) return cur;
+  if (next < unit) return cur;
+  return next;
+}
+
 function pressSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, mult: number, create: boolean) {
   const unit = slotUnit(custom, table, slot);
   const cur = readSlot(bets, slot);
   if (!cur && !create) return;
   writeSlot(bets, slot, Math.max(unit, cur + unit * mult));
+}
+
+/** Buy 4 and 10 start at $20. Other buys use the table min. */
+export function buyMinBet(box: Box, tableMin: number): number {
+  const min = Math.max(1, Math.round(tableMin));
+  if (box === 4 || box === 10) return Math.max(20, min);
+  return min;
+}
+
+/** Table unit a pressed stake should land on. Pass, field, come, and hard ways stay whole dollars. */
+export function pressTableUnit(slot: { target: BetKind; box?: Box }): number {
+  if (slot.target === "place" && slot.box) return slot.box === 6 || slot.box === 8 ? 6 : 5;
+  if (slot.target === "buy") return 5;
+  if (slot.target === "lay") return 5;
+  return 1;
+}
+
+/**
+ * Snap a pressed total to a legal table unit.
+ * Nearest multiple, then step up one unit if that would not raise the bet.
+ * Rounding down would make Press $5 on Place 6 at $12 a no-op.
+ */
+export function snapPressedTotal(
+  slot: { target: BetKind; box?: Box },
+  cur: number,
+  want: number,
+  table: TableRules,
+): number {
+  const unit = pressTableUnit(slot);
+  let next = Math.max(cur, Math.round(want));
+  if (unit > 1) {
+    next = Math.round(want / unit) * unit;
+    if (next <= cur) next = (Math.floor(cur / unit) + 1) * unit;
+  }
+  if (slot.target === "buy" && slot.box) next = Math.max(next, buyMinBet(slot.box, table.min));
+  if (slot.target === "lay") next = Math.max(next, table.min);
+  return Math.max(cur, next);
+}
+
+function pressSlotByAmount(
+  bets: OpenBets,
+  table: TableRules,
+  slot: Slot,
+  amount: number,
+  cash?: number,
+): number | undefined {
+  const cur = readSlot(bets, slot);
+  if (!cur || !(amount > 0)) return cash;
+  let want = snapPressedTotal(slot, cur, cur + amount, table);
+  const unit = pressTableUnit(slot);
+  if (cash != null) {
+    while (want > cur && putCost(slot, cur, want, table) > cash) {
+      want -= unit > 1 ? unit : 1;
+      if (slot.target === "buy" && slot.box && want < buyMinBet(slot.box, table.min)) {
+        want = cur;
+        break;
+      }
+    }
+    if (want < cur) want = cur;
+  }
+  if (want > cur) writeSlot(bets, slot, want);
+  if (cash == null) return cash;
+  return Math.max(0, cash - putCost(slot, cur, readSlot(bets, slot), table));
+}
+
+/** Point-on bets in the same order the builder shows: Any point, then If-point blocks. */
+export function pointBetsInDisplayOrder(point: StartBet[]): StartBet[] {
+  return flattenPointGroups(groupPointBets(point));
 }
 
 function shrinkSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, toMin: boolean) {
@@ -1056,6 +1193,13 @@ function applyAction(
     }
     return;
   }
+  if (a.kind === "press" && a.pressAmount && a.pressAmount > 0) {
+    let left = cash;
+    for (const slot of slots) {
+      left = pressSlotByAmount(bets, table, slot, Math.round(a.pressAmount), left);
+    }
+    return;
+  }
   if (a.kind === "press" || a.kind === "powerPress") {
     for (const slot of slots) pressSlot(bets, custom, table, slot, a.kind === "powerPress" ? 2 : 1, false);
     return;
@@ -1209,6 +1353,15 @@ export function afterRoll(
     hard: { ...(next.hard ?? {}) },
   };
   const workingBefore = beforeSettle ?? bets;
+  const pocketStart: OpenBets = {
+    ...next,
+    place: { ...next.place },
+    buy: { ...next.buy },
+    lay: { ...next.lay },
+    comeOn: { ...next.comeOn },
+    comeOddsOn: { ...next.comeOddsOn },
+    hard: { ...(next.hard ?? {}) },
+  };
 
   if (puckBefore.on && isBox) {
     const hardDecision = isHardWay(box) ? hardRollResult(roll, box) : "stay";
@@ -1230,29 +1383,40 @@ export function afterRoll(
     }
   }
 
-  if (!puckBefore.on && call.puck.on) {
-    applyStartList(next, m.point, table, true, call.puck.point);
-    applyStartList(
-      next,
-      m.comeout.filter((b) => b.kind === "come" || b.kind === "hard"),
-      table,
-      true,
-      call.puck.point,
-    );
+  // Come-out and line bets sit at the top of the builder, so they go up first.
+  let left = cash;
+  const comeoutLines = m.comeout.filter((b) => b.kind === "pass" || b.kind === "dont");
+  const comeoutExtras = m.comeout.filter((b) => b.kind !== "pass" && b.kind !== "dont");
+  if (!puckBefore.on) {
+    applyStartList(next, comeoutLines, table, call.puck.on, call.puck.on ? call.puck.point : undefined, left);
+    left = pocketAfter(cash, pocketStart, next, table);
   }
 
-  let left = cash;
+  if (!puckBefore.on && call.puck.on) {
+    // Line odds belong to the come-out line bet, so they follow that line and precede come-out extras.
+    maintainLineOdds(next, m, table, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+    applyStartList(next, comeoutExtras, table, true, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+    applyStartList(next, pointBetsInDisplayOrder(m.point), table, true, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+  } else if (!puckBefore.on) {
+    applyStartList(next, comeoutExtras, table, false, undefined, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+  } else if (call.puck.on) {
+    maintainLineOdds(next, m, table, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+  }
+
   if (call.puck.on) {
-    left = maintainLineOdds(next, m, table, call.puck.point, cash);
-    left = maintainCome(next, m, table, call.puck, left);
+    maintainCome(next, m, table, call.puck, left);
     restoreHard(next, m, table, roll, call.puck);
+    left = pocketAfter(cash, pocketStart, next, table);
   }
 
   for (const rule of m.rules) {
     if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList, rule.id)) continue;
     if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
-    const workingAtStart = workingAmount(next);
-    let cashNow = left;
     for (const action of ruleActions(rule)) {
       applyAction(
         action,
@@ -1264,11 +1428,9 @@ export function afterRoll(
         roll,
         rule.when.kind,
         call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
-        cashNow,
+        left,
       );
-      if (left != null) {
-        cashNow = Math.max(0, left - (workingAmount(next) - workingAtStart));
-      }
+      left = pocketAfter(cash, pocketStart, next, table);
     }
     resetRuleHits(nextHits, rule);
   }

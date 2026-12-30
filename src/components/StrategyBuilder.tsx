@@ -28,6 +28,7 @@ import {
 import {
   EMPTY_NUMBERS_WARNING,
   EMPTY_PAIR_AMOUNTS_WARNING,
+  EMPTY_PRESS_AMOUNT_WARNING,
   EMPTY_PUT_UP_WARNING,
   PUT_UP_QUICK,
   actionBoxes,
@@ -40,6 +41,7 @@ import {
   addOddsZeroInvalid,
   ADD_ODDS_ZERO_WARNING,
   pairAmountsMissing,
+  pressAmountMissing,
   pointBetKindOf,
   putUpBetLabel,
   putUpBetsFromAction,
@@ -882,7 +884,7 @@ function Preview({
                 {
                   id: rid(),
                   when: { kind: "hit", numbers: [6, 8] },
-                  action: { kind: "press", target: "place", number: 6 },
+                  action: { kind: "press", target: "place", number: 6, pressAmount: 0 },
                   note: "",
                 },
               ])
@@ -1779,6 +1781,32 @@ function TargetedDoEditor({
           {EMPTY_NUMBERS_WARNING}
         </p>
       )}
+      {action.kind === "press" && (
+        <div className="sb-press-amount">
+          <PairOddsInput
+            label="Press amount"
+            value={action.pressAmount && action.pressAmount > 0 ? action.pressAmount : undefined}
+            placeholder={action.pressAmount == null ? "Full" : "Amount"}
+            ariaLabel="Press amount in dollars"
+            onCommit={(n) => {
+              const next = { ...action };
+              if (n && n > 0) next.pressAmount = Math.round(n);
+              else if (action.pressAmount == null) delete next.pressAmount;
+              else next.pressAmount = 0;
+              onChange(next);
+            }}
+          />
+          <p className="sb-hint">
+            Adds this many dollars to each targeted bet that is up. Leave a saved full press blank to
+            keep pressing by one table unit.
+          </p>
+          {pressAmountMissing(action) && (
+            <p className="sb-warn" role="alert">
+              {EMPTY_PRESS_AMOUNT_WARNING}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -2002,7 +2030,7 @@ function RuleRow({
         type="button"
         className="sb-add-do"
         onClick={() =>
-          setActions([...actions, { kind: "press", target: "place", number: 6 }])
+          setActions([...actions, { kind: "press", target: "place", number: 6, pressAmount: 0 }])
         }
       >
         + Add another Do

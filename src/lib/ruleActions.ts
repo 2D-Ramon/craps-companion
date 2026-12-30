@@ -34,6 +34,8 @@ export const EMPTY_PAIR_AMOUNTS_SAVE_ERROR =
   "Enter at least one amount on every Odds on the point or Bet the point number rule.";
 export const ADD_ODDS_ZERO_WARNING = "$0 only works with Set odds to";
 export const ADD_ODDS_ZERO_SAVE_ERROR = "$0 only works with Set odds to on every Add odds rule.";
+export const EMPTY_PRESS_AMOUNT_WARNING = "Enter how much to press";
+export const EMPTY_PRESS_AMOUNT_SAVE_ERROR = "Enter how much to press on every new Press rule.";
 
 export const ODDS_PAIR_KEYS: OddsPair[] = ["4/10", "5/9", "6/8"];
 
@@ -375,6 +377,22 @@ export function numberedTargetMissingNumbers(action: StrategyAction): boolean {
   return actionBoxes(action).length === 0;
 }
 
+/** New Press actions start at 0 until the player enters an amount. Missing stays a full press. */
+export function pressAmountMissing(action: StrategyAction): boolean {
+  return action.kind === "press" && action.pressAmount === 0;
+}
+
+export function defaultPressAction(extra: Partial<StrategyAction> = {}): StrategyAction {
+  const next: StrategyAction = {
+    kind: "press",
+    target: extra.target ?? "place",
+    pressAmount: extra.pressAmount ?? 0,
+  };
+  if (extra.number != null) next.number = extra.number;
+  if (extra.numbers?.length) next.numbers = extra.numbers;
+  return next;
+}
+
 /** Actions this rule runs, in order. Legacy rules keep a single `action`. */
 export function ruleActions(rule: StrategyRule): StrategyAction[] {
   if (Array.isArray(rule.actions) && rule.actions.length) return rule.actions;
@@ -398,6 +416,7 @@ export function actionDoProblem(action: StrategyAction): string | null {
   if (numberedTargetMissingNumbers(action)) return EMPTY_NUMBERS_WARNING;
   if (addOddsZeroInvalid(action)) return ADD_ODDS_ZERO_WARNING;
   if (pairAmountsMissing(action)) return EMPTY_PAIR_AMOUNTS_WARNING;
+  if (pressAmountMissing(action)) return EMPTY_PRESS_AMOUNT_WARNING;
   return null;
 }
 
@@ -421,6 +440,9 @@ export function rulesSaveError(rules: StrategyRule[]): string | null {
   }
   if (rules.some((rule) => ruleActions(rule).some((action) => pairAmountsMissing(action)))) {
     return EMPTY_PAIR_AMOUNTS_SAVE_ERROR;
+  }
+  if (rules.some((rule) => ruleActions(rule).some((action) => pressAmountMissing(action)))) {
+    return EMPTY_PRESS_AMOUNT_SAVE_ERROR;
   }
   return null;
 }
@@ -449,6 +471,7 @@ export function switchActionKind(action: StrategyAction, kind: ActionKind): Stra
           ? "dont"
           : "pass"
         : pointBetKindOf(action);
+    if (kind === "press") return defaultPressAction({ target });
     return { kind, target };
   }
   if (kind === "putUp") {
@@ -473,11 +496,14 @@ export function switchActionKind(action: StrategyAction, kind: ActionKind): Stra
       .filter((bet) => putUpTargetOf(bet) === putUpTargetOf(first) && bet.number != null)
       .map((bet) => bet.number as Box);
     if (rest.length > 1) next.numbers = BOXES.filter((n) => rest.includes(n));
+    if (kind === "press") next.pressAmount = 0;
     return next;
   }
   const next: StrategyAction = { ...action, kind, dollars: undefined, bets: undefined };
   delete next.dollars;
   delete next.bets;
+  if (kind === "press") next.pressAmount = action.kind === "press" ? (action.pressAmount ?? 0) : 0;
+  else delete next.pressAmount;
   return next;
 }
 

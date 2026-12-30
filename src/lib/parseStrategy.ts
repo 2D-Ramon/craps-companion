@@ -20,7 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
-import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
+import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction, withRuleActions } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -183,9 +183,46 @@ function hitsModeIn(t: string): "total" | "each" | undefined {
 }
 
 function hitsCountOnlyIn(t: string): "bet" | "any" | undefined {
-  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only)\b/.test(t)) return "bet";
+  if (/\b(?:on numbers i have bets on|only my bets|bet numbers only|on my numbers)\b/.test(t)) return "bet";
   if (/\b(?:any of|whether or not i have a bet|any picked number)\b/.test(t)) return "any";
   return undefined;
+}
+
+/** Add-by press amount. "press to $30" stays unset so the old unparsed flag still fires. */
+function pressAmountIn(tagged: string): number | undefined {
+  if (/\bpress\s+to\b/.test(tagged)) return undefined;
+  const lead = tagged.match(/\b(?:press|increase)(?:\s+by)?\s*«(\d+)»/);
+  if (lead) {
+    const n = Number(lead[1]);
+    return n > 0 ? n : undefined;
+  }
+  const trail = tagged.match(/«(\d+)»\s*(?:press|increase)\b/);
+  if (trail) {
+    const n = Number(trail[1]);
+    return n > 0 ? n : undefined;
+  }
+  return undefined;
+}
+
+function stripPressAmount(tagged: string, amount: number | undefined): string {
+  if (!amount) return tagged;
+  return tagged
+    .replace(new RegExp(`\\b(?:press|increase)(?:\\s+by)?\\s*«${amount}»`), " press ")
+    .replace(new RegExp(`«${amount}»\\s*(?:press|increase)\\b`), " press ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripAllPressAmounts(tagged: string): string {
+  let text = tagged;
+  for (let i = 0; i < 8; i++) {
+    const amount = pressAmountIn(text);
+    if (!amount) break;
+    const next = stripPressAmount(text, amount);
+    if (next === text) break;
+    text = next;
+  }
+  return text;
 }
 
 function withoutHardPhrases(t: string): string {
@@ -512,6 +549,56 @@ function splitTriggerAction(rule: string): { trigger: string; action: string } {
   return { trigger: rule.slice(0, actAt), action: rule.slice(actAt) };
 }
 
+const DO_FRAGMENT =
+  /^(?:power\s*press|press|increase|regress|decrease|take|pull|put\s+up|reset|collect|same\s+bet|remove)\b/i;
+
+/** Text after the If/when trigger, including a leading unrecognized fragment such as collect. */
+function ruleDoRegion(rule: string): string {
+  const hit = rule.match(
+    /^[\s\S]*?\b(?:if|when|after|once|while)\b[\s\S]*?(?:,\s*|\s+)(?=(?:power\s*press|press|increase|regress|decrease|take|pull|put\s+up|reset|collect|same\s+bet|remove)\b)/i,
+  );
+  if (hit) return rule.slice(hit[0].length).trim();
+  const { action } = splitTriggerAction(rule);
+  return (action.trim() ? action : rule).trim();
+}
+
+/** Split "press $5 and take down 8" into separate Do clauses. "press 6 and 8" stays one Do. */
+function splitDoClauses(action: string): string[] {
+  return action
+    .split(
+      /\s*(?:,|\band\b)\s+(?=(?:power\s*press|press|increase|regress|decrease|take(?:\s+\w+){0,4}(?:\s+(?:down|off))?|pull|put\s+up|reset|collect|same\s+bet|remove(?:\s+\w+){0,3}\s+odds)\b)/i,
+    )
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function clauseNamesOwnTarget(clause: string): boolean {
+  if (/\b(field|come|hard|buy|lay|pass|dont|don't|both|them|either)\b/.test(clause)) return true;
+  return boxesIn(clause).length > 0;
+}
+
+function ruleNamesSharedBet(rule: string): boolean {
+  const spoken = rule.replace(/\bcome\s*out\b/g, " ");
+  return /\b(come|field|hard|buy|lay)\b/.test(spoken);
+}
+
+function oddsTakeDownAction(
+  clause: string,
+  line?: { pass: boolean; dont: boolean },
+): StrategyAction | null {
+  if (!/\bodds\b/.test(clause) || !takePointOddsDown(clause)) return null;
+  const dont = takeDownNamesDont(clause)
+    ? true
+    : takeDownNamesPass(clause)
+      ? false
+      : Boolean(line?.dont && !line?.pass);
+  return defaultPointOddsAction({
+    lineSide: dont ? "dontPass" : "pass",
+    amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+    oddsAdjust: "set",
+  });
+}
+
 function uniqNums(nums: number[]): number[] {
   return [...new Set(nums)].sort((a, b) => a - b);
 }
@@ -621,6 +708,7 @@ function buildTarget(
   }
   if (/\bplace\b/.test(spoken)) return finishTarget("place", actionBoxes.length ? actionBoxes : whenBoxes);
   if (/\bput\s+up\b/.test(spoken) && actionBoxes.length) return finishTarget("place", actionBoxes);
+  if (actionBoxes.length) return finishTarget(kindFromBet(actionBoxes), actionBoxes);
   if (whenBoxes.length) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
   if (/\b(it|that bet)\b/.test(spoken)) return { target: "this" };
   return { target: "all" };
@@ -987,7 +1075,9 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       pointDoClause || layOddsFallback ? { rest: tagged, oddsByPoint: null } : extractByPointOdds(tagged);
     const spokenOdds = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
     const scoped = extractPointScope(spokenOdds);
-    const spoken = scoped.points ? scoped.rest : spokenOdds;
+    const spokenRaw = scoped.points ? scoped.rest : spokenOdds;
+    // Only a real if/when press may consume a dollar amount. "Place 6, press $5" keeps main's $5 on Place 6.
+    const spoken = hasTrigger(spokenRaw) ? stripAllPressAmounts(spokenRaw) : spokenRaw;
     const money = bookMoney(spoken);
     const bound = bindAmounts(spoken);
     const body = bound.text;
@@ -1199,19 +1289,72 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           ) {
             target.target = "this";
           }
-          const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
-          rules.push({
-            id: rid(),
-            when,
-            action: { kind: act, ...target, ...(dollars ? { dollars } : {}) },
-            note: raw.trim(),
-          });
-          madeRule = true;
-          if (!(act === "putUp" && scoped.points)) {
-            ensureTargetBet(target, when, comeout, point, phase);
+          const doRegion = ruleDoRegion(ruleText);
+          const doClauses = splitDoClauses(doRegion || ruleText);
+          const built: StrategyAction[] = [];
+          const dropped: string[] = [];
+          for (const clause of doClauses.length ? doClauses : [ruleText]) {
+            const oddsDown = oddsTakeDownAction(clause, {
+              pass: pass || strategyHasPassLine(comeout, point),
+              dont: dont || strategyHasDontLine(comeout, point),
+            });
+            if (oddsDown) {
+              built.push(oddsDown);
+              continue;
+            }
+            if (/\bcome\s+odds\b/.test(clause) && /\b(?:take|pull)\b/.test(clause)) {
+              dropped.push(clause);
+              continue;
+            }
+            const doAct = actionKind(clause);
+            if (!doAct || doAct === "unsupported" || !DO_FRAGMENT.test(clause)) {
+              dropped.push(clause);
+              continue;
+            }
+            const targetSource =
+              !clauseNamesOwnTarget(clause) && ruleNamesSharedBet(ruleText) ? ruleText : clause;
+            const doTarget = buildTarget(targetSource, betText, when, [...comeout, ...point]);
+            if (
+              (doTarget.target === "place" ||
+                doTarget.target === "buy" ||
+                doTarget.target === "lay" ||
+                doTarget.target === "hard") &&
+              doTarget.number == null &&
+              !(doTarget.numbers && doTarget.numbers.length)
+            ) {
+              doTarget.target = "this";
+            }
+            const dollars = doAct === "putUp" ? putUpDollarsIn(clause) ?? putUpDollarsIn(spoken) : undefined;
+            const pressAmount = doAct === "press" ? pressAmountIn(clause) ?? pressAmountIn(tagged) : undefined;
+            built.push({
+              kind: doAct,
+              ...doTarget,
+              ...(dollars ? { dollars } : {}),
+              ...(pressAmount ? { pressAmount } : {}),
+            });
+            if (!(doAct === "putUp" && scoped.points)) {
+              ensureTargetBet(doTarget, when, comeout, point, phase);
+            }
           }
-          if (/\$\d+/.test(ruleSlice(display, ruleText)) && !(act === "putUp" && dollars)) {
-            unparsed.push(ruleSlice(display, ruleText));
+          if (!built.length) {
+            unparsed.push(display);
+          } else {
+            const rule: StrategyRule = {
+              id: rid(),
+              when,
+              action: built[0]!,
+              note: raw.trim(),
+            };
+            rules.push(built.length > 1 ? withRuleActions(rule, built) : rule);
+            madeRule = true;
+            for (const bit of dropped) {
+              if (bit && !unparsed.includes(bit)) unparsed.push(bit);
+            }
+            const storedPress = built.some((item) => item.kind === "press" && item.pressAmount);
+            const storedPut = built.some((item) => item.kind === "putUp" && item.dollars);
+            if (!dropped.length && /\$\d+/.test(ruleSlice(display, ruleText)) && !storedPut && !storedPress) {
+              unparsed.push(ruleSlice(display, ruleText));
+            }
           }
         }
       }
