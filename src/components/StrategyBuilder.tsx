@@ -67,7 +67,11 @@ import {
   kindLabel,
   phaseLabel,
   rid,
+  lastStrategyStep,
+  assignRuleSteps,
+  migrateCustom,
   ruleLine,
+  rulesInStep,
   startBet,
 } from "@/lib/strategyEngine";
 import { customIsValid } from "@/lib/strategies";
@@ -418,7 +422,17 @@ function OptionalDollarsInput({
 const BUY: Box[] = [4, 5, 9, 10];
 const HARD: HardWay[] = [4, 6, 8, 10];
 const ROLLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const KINDS: BetKind[] = ["pass", "dont", "field", "come"];
+const KINDS: BetKind[] = ["pass", "dont", "field", "come", "dc"];
+
+function blankRule(step: number): StrategyRule {
+  return {
+    id: rid(),
+    step,
+    when: step <= 2 ? { kind: step === 1 ? "comeout" : "pointSet" } : { kind: "hit", numbers: [6, 8] },
+    action: { kind: "press", target: "place", number: 6, pressAmount: 0 },
+    note: "",
+  };
+}
 
 type SpeechRec = {
   lang: string;
@@ -446,7 +460,7 @@ export function StrategyBuilder({
   editing?: CustomStrategy | null;
 }) {
   const { saveCustom } = useStore();
-  const seed = editing ? draftFromCustom(editing) : null;
+  const seed = editing ? draftFromCustom(migrateCustom(editing)) : null;
   const [step, setStep] = useState<"collect" | "preview">(seed ? "preview" : "collect");
   const [name, setName] = useState(seed?.name ?? "");
   const [clips, setClips] = useState<string[]>(seed?.instructions ?? []);
@@ -606,7 +620,7 @@ export function StrategyBuilder({
       setName((n) => n || data.name || local.name || "Custom");
       setComeout(data.comeout?.length ? data.comeout : local.comeout);
       setPointGroups(groupPointBets(data.point?.length ? data.point : local.point));
-      setRules(data.rules?.length ? data.rules : local.rules);
+      setRules(assignRuleSteps(data.rules?.length ? data.rules : local.rules));
       setUnparsed(data.unparsed?.length ? data.unparsed : local.unparsed ?? []);
       if (!data.comeout?.length && !local.comeout.length && local.pass) {
         setComeout([startBet("pass", "comeout", { odds: true })]);
@@ -617,7 +631,7 @@ export function StrategyBuilder({
       setName((n) => n || local.name || "Custom");
       setComeout(local.comeout);
       setPointGroups(groupPointBets(local.point));
-      setRules(local.rules);
+      setRules(assignRuleSteps(local.rules));
       setUnparsed(local.unparsed ?? []);
       setStep("preview");
     } finally {
@@ -665,7 +679,6 @@ export function StrategyBuilder({
         tableMin={tableMin}
         comeout={comeout}
         setComeout={setComeout}
-        point={point}
         pointGroups={pointGroups}
         setPointGroups={setPointGroups}
         rules={rules}
@@ -777,7 +790,6 @@ function Preview({
   tableMin,
   comeout,
   setComeout,
-  point,
   pointGroups,
   setPointGroups,
   rules,
@@ -795,7 +807,6 @@ function Preview({
   tableMin: number;
   comeout: StartBet[];
   setComeout: (v: StartBet[]) => void;
-  point: StartBet[];
   pointGroups: PointGroups;
   setPointGroups: (v: PointGroups) => void;
   rules: StrategyRule[];
@@ -809,11 +820,11 @@ function Preview({
   editing?: boolean;
 }) {
   return (
-    <div className="mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-4">
+    <div className="sb-preview mt-3 rounded-xl border border-gold/40 bg-black/35 p-3 space-y-4">
       <p className="font-semibold text-gold">{editing ? "Edit strategy" : "Preview — confirm or edit"}</p>
       <p className="text-xs text-muted">
-        Come-out bets, then bets for when the point is on, then if / when. The lines read the way
-        you&apos;d say them. Fix anything that came out wrong.
+        Step 1 is the come-out roll. Step 2 is what to do when the point is set. Later steps follow
+        hits, losses, presses, and regresses in order. A seven-out starts over at Step 1.
       </p>
       {unparsed.length > 0 && (
         <div className="rounded-lg border border-gold px-3 py-2 text-sm" role="note">
@@ -846,71 +857,65 @@ function Preview({
         />
       </label>
 
-      <details className="pit-card p-3" open>
-        <summary className="text-sm font-semibold cursor-pointer">
-          Come out ({comeout.length})
-        </summary>
-        <div className="mt-2">
-          <BetSection
-            title=""
-            hint="Pass line and Don't Pass. They work on the come-out. Other bets wait until the point is on."
-            list={comeout}
-            setList={setComeout}
-            defaultPhase="comeout"
+      <StepCard
+        step={1}
+        title="Step 1 — Come-out roll"
+        hint="Pass Line, Don't Pass, odds, Field, Come, Hard Ways, and any other come-out bets. Add more than one bet or instruction."
+      >
+        <BetSection
+          title=""
+          hint="These work on the come-out. Other bets wait until the point is on."
+          list={comeout}
+          setList={setComeout}
+          defaultPhase="comeout"
+          tableMin={tableMin}
+        />
+        <StepRules
+          step={1}
+          rules={rules}
+          setRules={setRules}
+          tableMin={tableMin}
+        />
+      </StepCard>
+
+      <StepCard
+        step={2}
+        title="Step 2 — When the point is set"
+        hint="Place, Buy, Lay, Field, Come, Don't Come, Hard Ways, odds on the point, and If point is… blocks."
+      >
+        <p className="sb-prompt">What would you like to do?</p>
+        <PointOnSection groups={pointGroups} setGroups={setPointGroups} tableMin={tableMin} />
+        <StepRules
+          step={2}
+          rules={rules}
+          setRules={setRules}
+          tableMin={tableMin}
+        />
+      </StepCard>
+
+      {Array.from({ length: Math.max(1, lastStrategyStep(rules) - 2) }, (_, i) => i + 3).map((step) => (
+        <StepCard
+          key={step}
+          step={step}
+          title={`Step ${step}`}
+          hint="If these hit or if these lose, then regress, press, take down, put up, odds on the point, or bet the point. This step waits until the previous step is complete."
+        >
+          <StepRules
+            step={step}
+            rules={rules}
+            setRules={setRules}
             tableMin={tableMin}
           />
-        </div>
-      </details>
-      <details className="pit-card p-3" open>
-        <summary className="text-sm font-semibold cursor-pointer">
-          Point on ({point.length})
-        </summary>
-        <div className="mt-2">
-          <PointOnSection groups={pointGroups} setGroups={setPointGroups} tableMin={tableMin} />
-        </div>
-      </details>
+        </StepCard>
+      ))}
 
-      <details className="pit-card p-3" open>
-        <summary className="text-sm font-semibold cursor-pointer">
-          If / when ({rules.length})
-        </summary>
-        <div className="flex justify-end mt-2 mb-2">
-          <button
-            type="button"
-            className="text-xs text-gold"
-            onClick={() =>
-              setRules([
-                ...rules,
-                {
-                  id: rid(),
-                  when: { kind: "hit", numbers: [6, 8] },
-                  action: { kind: "press", target: "place", number: 6, pressAmount: 0 },
-                  note: "",
-                },
-              ])
-            }
-          >
-            Add rule
-          </button>
-        </div>
-        <p className="text-xs text-muted mb-2">
-          If 6 hits twice → Press Place 6. Pick when, the numbers, what to do, and which bet.
-        </p>
-        <div className="space-y-2">
-          {rules.length === 0 && (
-            <p className="text-xs text-muted">No moving parts yet — flat bets until you add a rule.</p>
-          )}
-          {rules.map((r) => (
-            <RuleRow
-              key={r.id}
-              rule={r}
-              tableMin={tableMin}
-              onChange={(n) => setRules(rules.map((x) => (x.id === r.id ? n : x)))}
-              onRemove={() => setRules(rules.filter((x) => x.id !== r.id))}
-            />
-          ))}
-        </div>
-      </details>
+      <button
+        type="button"
+        className="sb-add-step"
+        onClick={() => setRules([...rules, blankRule(lastStrategyStep(rules) + 1)])}
+      >
+        + Add Step {lastStrategyStep(rules) + 1}
+      </button>
 
       {err && (
         <p className="sb-warn" role="alert">
@@ -931,6 +936,67 @@ function Preview({
         <button type="button" onClick={onCancel} className="h-11 rounded-lg bg-black/30 text-sm">
           Cancel
         </button>
+      </div>
+    </div>
+  );
+}
+
+function StepCard({
+  step,
+  title,
+  hint,
+  children,
+}: {
+  step: number;
+  title: string;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="sb-step-card pit-card p-3" aria-label={title} data-step={step}>
+      <h2 className="sb-step-title">{title}</h2>
+      <p className="sb-hint">{hint}</p>
+      {children}
+    </section>
+  );
+}
+
+function StepRules({
+  step,
+  rules,
+  setRules,
+  tableMin,
+}: {
+  step: number;
+  rules: StrategyRule[];
+  setRules: (v: StrategyRule[]) => void;
+  tableMin: number;
+}) {
+  const mine = rulesInStep(rules, step);
+  return (
+    <div className="sb-step-rules">
+      <div className="flex justify-end mt-2 mb-2">
+        <button
+          type="button"
+          className="sb-add-rule"
+          onClick={() => setRules([...rules, blankRule(step)])}
+        >
+          + Add another rule in Step {step}
+        </button>
+      </div>
+      <div className="space-y-2">
+        {mine.length === 0 && (
+          <p className="text-xs text-muted">No rules in this step yet.</p>
+        )}
+        {mine.map((r) => (
+          <RuleRow
+            key={r.id}
+            rule={r}
+            tableMin={tableMin}
+            onChange={(n) => setRules(rules.map((x) => (x.id === r.id ? { ...n, step } : x)))}
+            onRemove={() => setRules(rules.filter((x) => x.id !== r.id))}
+          />
+        ))}
       </div>
     </div>
   );
@@ -1016,7 +1082,7 @@ function BetSection({
               </span>
               <button
                 type="button"
-                className="text-xs text-danger"
+                className="sb-remove-bet"
                 onClick={() => setList(list.filter((x) => x.id !== b.id))}
               >
                 Remove
@@ -1033,7 +1099,7 @@ function BetSection({
                   }
                 />
               </label>
-              {(b.kind === "pass" || b.kind === "dont" || b.kind === "come") && (
+              {(b.kind === "pass" || b.kind === "dont" || b.kind === "come" || b.kind === "dc") && (
                 <label className="flex items-center gap-1 min-h-11">
                   <input
                     type="checkbox"
@@ -1056,7 +1122,7 @@ function BetSection({
                   Odds
                 </label>
               )}
-              {(b.kind === "pass" || b.kind === "dont" || b.kind === "come") && b.odds && (
+              {(b.kind === "pass" || b.kind === "dont" || b.kind === "come" || b.kind === "dc") && b.odds && (
                 <div className="w-full basis-full space-y-2">
                   <OddsModeSwitch
                     byPoint={b.oddsByPoint != null}
@@ -1162,6 +1228,7 @@ const POINT_QUICK: { id: PointQuickKind; label: string }[] = [
   { id: "lay", label: "Lay" },
   { id: "field", label: "Field" },
   { id: "come", label: "Come" },
+  { id: "dc", label: "Don't Come" },
   { id: "hard", label: "Hard ways" },
 ];
 
@@ -1188,7 +1255,7 @@ function PointOnSection({
         <p className="sb-kicker">Any point</p>
         <BetSection
           title=""
-          hint="These go up on every point. Place, buy, lay, field, come, and hard ways."
+          hint="These go up on every point. Place, buy, lay, field, come, don't come, odds, and hard ways."
           list={groups.anyPoint}
           setList={(anyPoint) => commit(replaceAnyPoint(groups, anyPoint))}
           defaultPhase="point"
@@ -1215,7 +1282,7 @@ function PointOnSection({
                 addBetToBlock(groups, block.id, kind, tableMin, {
                   number,
                   dollars: tableMin,
-                  odds: kind === "come",
+                  odds: kind === "come" || kind === "dc",
                 }),
               )
             }
@@ -1260,7 +1327,7 @@ function PointRuleCard({
             : [];
 
   function pickKind(kind: PointQuickKind) {
-    if (kind === "field" || kind === "come") {
+    if (kind === "field" || kind === "come" || kind === "dc") {
       onAdd(kind);
       setQuick(null);
       return;
@@ -1438,7 +1505,7 @@ function Chip({ children, onClick }: { children: ReactNode; onClick: () => void 
     <button
       type="button"
       onClick={onClick}
-      className="h-8 min-w-8 px-2 rounded-md text-xs border border-gold/30 bg-black/30"
+      className="h-11 min-w-11 px-2 rounded-md text-xs border border-gold/30 bg-black/30"
     >
       {children}
     </button>
@@ -1472,7 +1539,7 @@ function PutUpDoEditor({
   const numbers = quick ? numbersForTarget(quick) : [];
 
   function pickKind(kind: BetKind) {
-    if (kind === "field" || kind === "come") {
+    if (kind === "field" || kind === "come" || kind === "dc") {
       onChange(addPutUpBet(action, { target: kind }));
       setQuick(null);
       return;
@@ -1838,7 +1905,7 @@ function RuleRow({
     <div className="rounded-lg border border-gold/15 bg-black/25 px-2 py-2 space-y-2 text-sm">
       <div className="flex justify-between">
         <span className="text-xs text-muted">{ruleLine(rule)}</span>
-        <button type="button" className="text-xs text-danger" onClick={onRemove}>
+        <button type="button" className="sb-remove-do" onClick={onRemove}>
           Remove
         </button>
       </div>
@@ -1860,7 +1927,7 @@ function RuleRow({
               },
             });
           }}
-          className="sb-rule-select mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
+          className="sb-rule-select mt-1 w-full h-11 rounded bg-black/40 border border-gold/20 px-2"
         >
           {WHEN_OPTIONS.map((o) => (
             <option key={o.id} value={o.id}>
@@ -1874,7 +1941,7 @@ function RuleRow({
           ))}
         </select>
       </label>
-      {(when.kind === "hit" || when.kind === "hitsCount" || when.kind === "roll") && (
+      {(when.kind === "hit" || when.kind === "hitsCount" || when.kind === "lose" || when.kind === "roll") && (
         <div>
           <p className="text-xs mb-1">Numbers (tap all that apply, 2–12)</p>
           <div className="grid grid-cols-6 gap-1">
@@ -1896,7 +1963,7 @@ function RuleRow({
                       when: { ...when, numbers: next, number: next[0] },
                     });
                   }}
-                  className={`h-8 rounded-md text-xs ${on ? "bg-gold text-felt-deep" : "bg-black/40"}`}
+                  className={`h-11 min-h-11 rounded-md text-xs ${on ? "bg-gold text-felt-deep" : "bg-black/40"}`}
                 >
                   {n}
                 </button>
@@ -1978,7 +2045,7 @@ function RuleRow({
                   const kind = e.target.value as ActionKind;
                   patchAction(index, switchActionKind(action, kind));
                 }}
-                className="sb-rule-select mt-1 w-full h-9 rounded bg-black/40 border border-gold/20 px-2"
+                className="sb-rule-select mt-1 w-full h-11 rounded bg-black/40 border border-gold/20 px-2"
               >
                 {ACTION_OPTIONS.map((o) => (
                   <option key={o.id} value={o.id}>

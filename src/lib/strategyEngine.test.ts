@@ -240,11 +240,11 @@ test("a field that is up on the come-out presses when a number hits, and place b
   assert.equal(eleven.bets.place[6] ?? 0, 0);
   const point = play(custom, [pair(5, 6), pair(1, 3)]);
   assert.equal(point.puck.on && point.puck.point, 4);
-  assert.equal(point.bets.field, 20);
+  assert.equal(point.bets.field, 10);
   assert.equal(point.bets.place[6], 12);
   assert.equal(point.bets.place[8], 12);
   const later = play(custom, [pair(5, 6), pair(1, 3), pair(4, 5)]);
-  assert.equal(later.bets.field, 30);
+  assert.equal(later.bets.field, 20);
   assert.equal(later.bets.place[6], 12);
   assert.equal(later.bets.place[8], 12);
 });
@@ -816,10 +816,12 @@ test("putUp uses explicit dollars or table min, and onlyOnPoints can put the bet
     ],
   });
   const on4 = play(named, [roll(4)]);
-  assert.equal(on4.bets.place[6], 12);
-  assert.equal(workingAmount(on4.bets), 10 + 30 + 12);
+  assert.equal(on4.bets.place[6] ?? 0, 0);
+  const on4Next = play(named, [roll(4), roll(9)]);
+  assert.equal(on4Next.bets.place[6], 12);
+  assert.equal(workingAmount(on4Next.bets), 10 + 30 + 12);
 
-  const on5 = play(named, [roll(5)]);
+  const on5 = play(named, [roll(5), roll(9)]);
   assert.equal(on5.bets.place[6] ?? 0, 0);
 
   const blank = plan({
@@ -835,13 +837,14 @@ test("putUp uses explicit dollars or table min, and onlyOnPoints can put the bet
       },
     ],
   });
-  assert.equal(play(blank, [roll(5)]).bets.place[9], 10);
-  assert.equal(play(blank, [roll(6)]).bets.place[9] ?? 0, 0);
+  assert.equal(play(blank, [roll(5)]).bets.place[9] ?? 0, 0);
+  assert.equal(play(blank, [roll(5), roll(8)]).bets.place[9], 10);
+  assert.equal(play(blank, [roll(6), roll(8)]).bets.place[9] ?? 0, 0);
 
   const tight = replayTable({
     strategyId: named.id,
     table,
-    rolls: [roll(4)],
+    rolls: [roll(4), roll(9)],
     customs: [named],
     buyIn: 45,
   });
@@ -1141,7 +1144,7 @@ test("ruleLine lists mixed putUp bets and multi-number press targets", () => {
 test("WHEN_OPTIONS hides come-out and point-phase triggers kept for saved rules", () => {
   const offered = WHEN_OPTIONS.map((o) => o.id);
   const legacy = LEGACY_WHEN_OPTIONS.map((o) => o.id);
-  assert.deepEqual(offered, ["hit", "hitsCount", "roll", "sevenOut"]);
+  assert.deepEqual(offered, ["hit", "hitsCount", "lose", "roll", "sevenOut"]);
   assert.deepEqual(legacy, ["comeout", "pointSet", "pointOn", "pointMade"]);
   for (const id of legacy) {
     assert.equal(offered.includes(id), false);
@@ -1354,7 +1357,9 @@ test("legacy hitsCount sums selected numbers and fires once on the Nth hit", () 
   const afterPoint = play(custom, [roll(5)]);
   assert.equal(afterPoint.puck.on && afterPoint.puck.point, 5);
   assert.equal(afterPoint.bets.place[6], 12);
-  assert.deepEqual(afterPoint.hits, {});
+  assert.equal(afterPoint.hits.activeStep, 3);
+  assert.equal(afterPoint.hits[6] ?? 0, 0);
+  assert.equal(afterPoint.hits[8] ?? 0, 0);
 
   const firstSix = play(custom, [roll(5), roll(6)]);
   assert.equal(firstSix.hits[6], 1);

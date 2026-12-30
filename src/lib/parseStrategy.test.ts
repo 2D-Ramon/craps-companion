@@ -391,7 +391,8 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   const src = readFileSync(new URL("../app/api/strategy-parse/route.ts", import.meta.url), "utf8");
   assert.match(src, /buy \(4,5,9,10\)/);
   assert.match(src, /lay \(4,5,6,8,9,10\)/);
-  assert.match(src, /come, hard \(4,6,8,10\)/);
+  assert.match(src, /come, dc \(Don't Come\), hard \(4,6,8,10\)/);
+  assert.match(src, /when.kind: comeout \| pointOn \| pointSet \| pointMade \| sevenOut \| hit \| hitsCount \| lose \| roll/);
   assert.match(src, /Never treat a dollar amount as a box/);
   assert.match(src, /unparsed/);
   assert.match(src, /oddsDollars/);
@@ -983,6 +984,30 @@ test("place the point and buy the point keep per-pair amounts", () => {
 
   const flat = parseStrategyText("When the point is set, place the point $12");
   assert.deepEqual(flat.rules[0]?.action.amountsByPair, { "4/10": 12, "5/9": 12, "6/8": 12 });
+});
+
+test("lose triggers keep trigger numbers and named Field or Don't Come targets", () => {
+  const hard = parseStrategyText("Place 6 and 8. Hard 6 $10. If hard 6 loses, put up $10 on 4");
+  assert.equal(hard.rules[0]?.when.kind, "lose");
+  assert.deepEqual(hard.rules[0]?.when.numbers, [6]);
+
+  const anyLose = parseStrategyText("Place 6 and 8. If a bet loses, take down 8");
+  assert.equal(anyLose.rules[0]?.when.kind, "lose");
+  assert.deepEqual(anyLose.rules[0]?.when.numbers ?? [], []);
+  assert.equal(anyLose.rules[0]?.action.kind, "takeDown");
+  assert.equal(anyLose.rules[0]?.action.number, 8);
+
+  const field = parseStrategyText("Place 6 and 8. Field $10. If the field loses, press $5");
+  assert.equal(field.rules[0]?.when.kind, "lose");
+  assert.deepEqual(field.rules[0]?.when.numbers ?? [], []);
+  assert.equal(field.rules[0]?.action.target, "field");
+  assert.notEqual(field.rules[0]?.action.target, "all");
+
+  const dc = parseStrategyText("Pass line $10. Don't come $10. If don't come loses, press $5");
+  assert.equal(dc.rules[0]?.when.kind, "lose");
+  assert.deepEqual(dc.rules[0]?.when.numbers ?? [], []);
+  assert.equal(dc.rules[0]?.action.target, "dc");
+  assert.notEqual(dc.rules[0]?.action.target, "all");
 });
 
 test("a hits-count rule with no named hit numbers is left unparsed", () => {

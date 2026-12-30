@@ -206,7 +206,43 @@ function cleanRule(r: StrategyRule): StrategyRule {
   const source = Array.isArray(r.actions) && r.actions.length ? r.actions : r.action ? [r.action] : [];
   const actions = source.map(cleanAction);
   const fallback = actions[0] ?? cleanAction(r.action);
-  return withRuleActions({ ...r, when, action: fallback }, actions.length ? actions : [fallback]);
+  const cleaned = withRuleActions({ ...r, when, action: fallback }, actions.length ? actions : [fallback]);
+  const step = Number(r.step);
+  if (Number.isFinite(step) && step >= 1) cleaned.step = Math.round(step);
+  else delete cleaned.step;
+  return cleaned;
+}
+
+/** Step this rule belongs to after migration. Missing steps are treated as Step 3. */
+export function ruleStepOf(rule: StrategyRule): number {
+  const n = Number(rule.step);
+  if (Number.isFinite(n) && n >= 1) return Math.round(n);
+  return 3;
+}
+
+/**
+ * Fill missing step numbers on saved rules.
+ * Come-out triggers land in Step 1, point-set triggers in Step 2, and every
+ * other unnumbered follow-up stays together in Step 3 so legacy and parsed
+ * strategies keep the same-roll behavior they had before numbered steps.
+ * Step 4+ is used only when a rule already stores an explicit step.
+ */
+export function assignRuleSteps(rules: StrategyRule[]): StrategyRule[] {
+  return rules.map((rule) => {
+    const n = Number(rule.step);
+    if (Number.isFinite(n) && n >= 1) return { ...rule, step: Math.round(n) };
+    if (rule.when.kind === "comeout") return { ...rule, step: 1 };
+    if (rule.when.kind === "pointSet") return { ...rule, step: 2 };
+    return { ...rule, step: 3 };
+  });
+}
+
+export function rulesInStep(rules: StrategyRule[], step: number): StrategyRule[] {
+  return rules.filter((rule) => ruleStepOf(rule) === step);
+}
+
+export function lastStrategyStep(rules: StrategyRule[]): number {
+  return rules.reduce((max, rule) => Math.max(max, ruleStepOf(rule)), 3);
 }
 
 /** True when this point filter allows the bet or rule on the puck in force. */
@@ -222,7 +258,7 @@ function puckInForce(puckBefore: Puck, call: RollCall): Puck {
 export function migrateCustom(c: CustomStrategy): CustomStrategy {
   const comeout = Array.isArray(c.comeout) ? c.comeout.map(cleanStartBet) : [];
   const point = Array.isArray(c.point) ? c.point.map(cleanStartBet) : [];
-  const rules = Array.isArray(c.rules) ? c.rules.map(cleanRule) : [];
+  const rules = assignRuleSteps(Array.isArray(c.rules) ? c.rules.map(cleanRule) : []);
   const instructions = Array.isArray(c.instructions) ? c.instructions : [];
   if (comeout.length || point.length) {
     return { ...c, comeout, point, rules, instructions };
@@ -245,7 +281,7 @@ export function migrateCustom(c: CustomStrategy): CustomStrategy {
     ...c,
     comeout: nextCome,
     point: nextPoint,
-    rules,
+    rules: assignRuleSteps(rules),
     instructions,
   };
 }
@@ -260,7 +296,7 @@ export function startBet(
     kind,
     phase,
     workingComeout: extra.workingComeout ?? false,
-    odds: extra.odds ?? (kind === "pass" || kind === "dont" || kind === "come"),
+    odds: extra.odds ?? (kind === "pass" || kind === "dont" || kind === "come" || kind === "dc"),
     units: extra.units ?? 1,
     dollars: extra.dollars,
     oddsDollars: extra.oddsDollars,
@@ -298,7 +334,7 @@ export function oddsStake(
   return want > 0 ? want : 0;
 }
 
-function planBet(m: CustomStrategy, kind: "pass" | "dont" | "come"): StartBet | undefined {
+function planBet(m: CustomStrategy, kind: "pass" | "dont" | "come" | "dc"): StartBet | undefined {
   return [...m.comeout, ...m.point].find((b) => b.kind === kind);
 }
 
@@ -325,6 +361,7 @@ export function kindLabel(kind: BetKind, number?: number): string {
   if (kind === "dont") return "Don't Pass";
   if (kind === "field") return "Field";
   if (kind === "come") return "Come";
+  if (kind === "dc") return "Don't Come";
   if (kind === "buy") return `Buy ${number ?? ""}`.trim();
   if (kind === "lay") return `Lay ${number ?? ""}`.trim();
   if (kind === "hard") return `Hard ${number ?? ""}`.trim();
@@ -352,6 +389,7 @@ export function whenLabel(w: StrategyWhen): string {
   if (w.kind === "pointMade") return "When the point is made";
   if (w.kind === "sevenOut") return "On seven-out";
   if (w.kind === "hit") return ntxt ? `If ${ntxt} hits` : "If a number hits";
+  if (w.kind === "lose") return ntxt ? `If ${ntxt} loses` : "If a bet loses";
   if (w.kind === "hitsCount") {
     const hits = w.hits ?? 2;
     const times = hits === 1 ? "once" : hits === 2 ? "twice" : hits === 3 ? "three times" : `${hits} times`;
@@ -398,7 +436,7 @@ export function actionTargetLabel(a: StrategyAction): string {
   const nums = (a.numbers?.length ? a.numbers : a.number != null ? [a.number] : []) as number[];
   if (
     nums.length > 1 &&
-    (a.target === "place" || a.target === "buy" || a.target === "lay" || a.target === "hard" || a.target === "come")
+    (a.target === "place" || a.target === "buy" || a.target === "lay" || a.target === "hard" || a.target === "come" || a.target === "dc")
   ) {
     const name =
       a.target === "place"
@@ -474,7 +512,12 @@ export function describeCustom(c: CustomStrategy): string {
     `${kindLabel(b.kind, b.number)} (${phaseLabel(b.phase)})`,
   );
   const bits = [...bets];
-  if (m.rules.length) bits.push(`${m.rules.length} if/when rule${m.rules.length === 1 ? "" : "s"}`);
+  if (m.rules.length) {
+    const steps = [...new Set(m.rules.map((rule) => ruleStepOf(rule)))].sort((a, b) => a - b);
+    bits.push(
+      `${m.rules.length} rule${m.rules.length === 1 ? "" : "s"} in Step ${steps.join(", Step ")}`,
+    );
+  }
   if (!bits.length && m.pass) bits.push("Pass + odds");
   if (!bits.length && (m.place?.length || m.field)) {
     if (m.place?.length) bits.push(`Place ${m.place.join(", ")}`);
@@ -500,6 +543,7 @@ export function betAmount(b: StartBet, table: TableRules): number {
 function startBetSlot(b: StartBet): Slot | null {
   if (b.kind === "pass" || b.kind === "dont" || b.kind === "field") return { target: b.kind };
   if (b.kind === "come") return b.number ? { target: "come", box: b.number } : { target: "come" };
+  if (b.kind === "dc") return b.number ? { target: "dc", box: b.number } : { target: "dc" };
   if ((b.kind === "place" || b.kind === "buy" || b.kind === "lay" || b.kind === "hard") && b.number) {
     return { target: b.kind, box: b.number };
   }
@@ -529,6 +573,19 @@ function applyStartList(
         if (left != null) amt = affordablePut(slot, 0, amt, table, left);
         if (amt > 0) {
           bets.come = amt;
+          if (left != null) left = Math.max(0, left - putCost(slot, 0, amt, table));
+        }
+      }
+      continue;
+    }
+    // Don't Come is a point-on bet. It waits for a point, then sits in the Don't Come box.
+    if (b.kind === "dc") {
+      if (!puckOn) continue;
+      if (!bets.dc) {
+        const slot: Slot = { target: "dc" };
+        if (left != null) amt = affordablePut(slot, 0, amt, table, left);
+        if (amt > 0) {
+          bets.dc = amt;
           if (left != null) left = Math.max(0, left - putCost(slot, 0, amt, table));
         }
       }
@@ -630,6 +687,7 @@ function slotFromPutUpBet(spec: PutUpBetSpec): Slot | null {
     return { target, box: spec.number };
   }
   if (target === "come" && spec.number != null) return { target: "come", box: spec.number };
+  if (target === "dc" && spec.number != null) return { target: "dc", box: spec.number };
   return { target };
 }
 
@@ -640,6 +698,10 @@ function readSlot(bets: OpenBets, slot: Slot): number {
   if (slot.target === "come") {
     if (slot.box) return bets.comeOn?.[slot.box] || 0;
     return bets.come || 0;
+  }
+  if (slot.target === "dc") {
+    if (slot.box) return bets.dcOn?.[slot.box] || 0;
+    return bets.dc || 0;
   }
   if (!slot.box) return 0;
   if (slot.target === "place") return bets.place?.[slot.box] || 0;
@@ -671,6 +733,18 @@ function writeSlot(bets: OpenBets, slot: Slot, amount: number) {
         delete bets.comeOddsOn[slot.box];
       }
     } else bets.come = n;
+    return;
+  }
+  if (slot.target === "dc") {
+    bets.dcOn = bets.dcOn ?? {};
+    bets.dcOddsOn = bets.dcOddsOn ?? {};
+    if (slot.box) {
+      if (n) bets.dcOn[slot.box] = n;
+      else {
+        delete bets.dcOn[slot.box];
+        delete bets.dcOddsOn[slot.box];
+      }
+    } else bets.dc = n;
     return;
   }
   if (!slot.box) return;
@@ -722,11 +796,13 @@ function slotsForAction(
     if (bets.dont) slots.push({ target: "dont" });
     if (bets.field) slots.push({ target: "field" });
     if (bets.come) slots.push({ target: "come" });
+    if (bets.dc) slots.push({ target: "dc" });
     for (const n of BOXES) {
       if (bets.place?.[n]) slots.push({ target: "place", box: n });
       if (bets.buy?.[n]) slots.push({ target: "buy", box: n });
       if (bets.lay?.[n]) slots.push({ target: "lay", box: n });
       if (bets.comeOn?.[n]) slots.push({ target: "come", box: n });
+      if (bets.dcOn?.[n]) slots.push({ target: "dc", box: n });
     }
     for (const n of HARDWAYS) {
       if (bets.hard?.[n]) slots.push({ target: "hard", box: n });
@@ -741,6 +817,7 @@ function slotsForAction(
       if (bets.buy?.[hitBox]) slots.push({ target: "buy", box: hitBox });
       if (bets.lay?.[hitBox]) slots.push({ target: "lay", box: hitBox });
       if (bets.comeOn?.[hitBox]) slots.push({ target: "come", box: hitBox });
+      if (bets.dcOn?.[hitBox]) slots.push({ target: "dc", box: hitBox });
       if (isHardWay(hitBox) && bets.hard?.[hitBox] && hardRollResult(roll, hitBox) === "win") {
         slots.push({ target: "hard", box: hitBox });
       }
@@ -751,6 +828,7 @@ function slotsForAction(
   }
   const boxes = actionBoxes(a, hitBox);
   if (a.target === "come" && !boxes.length) return [{ target: "come" }];
+  if (a.target === "dc" && !boxes.length) return [{ target: "dc" }];
   if (!boxes.length) return [];
   if (a.target === "hard") {
     const won = boxes.filter((n) => isHardWay(n) && (!requireHardWin || hardRollResult(roll, n) === "win"));
@@ -878,6 +956,7 @@ function numberWasUp(bets: OpenBets, n: number): boolean {
     (bets.buy?.[box] ?? 0) > 0 ||
     (bets.lay?.[box] ?? 0) > 0 ||
     (bets.comeOn?.[box] ?? 0) > 0 ||
+    (bets.dcOn?.[box] ?? 0) > 0 ||
     (isHardWay(box) && (bets.hard?.[box] ?? 0) > 0)
   );
 }
@@ -1017,7 +1096,77 @@ function matchWhen(
     const spent = hits.byRule?.[ruleId]?.each?.[roll.total] ?? 0;
     return hitsCountFor(roll.total, hits, only) - spent >= need;
   }
+  if (w.kind === "lose") {
+    return betLostOnRoll(w, action, roll, before, puckBefore, call);
+  }
   return false;
+}
+
+/** True when a working bet named by this lose-rule lost on this roll. */
+function betLostOnRoll(
+  w: StrategyWhen,
+  action: StrategyAction,
+  roll: Roll,
+  before: OpenBets,
+  puckBefore: Puck,
+  call: RollCall,
+): boolean {
+  const nums = whenNumbers(w);
+  const total = roll.total;
+  const fieldLost =
+    (before.field || 0) > 0 && (total === 5 || total === 6 || total === 7 || total === 8);
+  const hardLost = HARDWAYS.some(
+    (n) => (before.hard?.[n] ?? 0) > 0 && hardRollResult(roll, n) === "lose",
+  );
+  const boxLost = (n: Box) => {
+    const placeBuyCome =
+      total === 7 &&
+      ((before.place?.[n] ?? 0) > 0 || (before.buy?.[n] ?? 0) > 0 || (before.comeOn?.[n] ?? 0) > 0);
+    const layLost = total === n && (before.lay?.[n] ?? 0) > 0;
+    const dcLost = total === n && (before.dcOn?.[n] ?? 0) > 0;
+    const hardEasy = isHardWay(n) && (before.hard?.[n] ?? 0) > 0 && hardRollResult(roll, n) === "lose";
+    return placeBuyCome || layLost || dcLost || hardEasy;
+  };
+  const comeFlatLost =
+    (before.come || 0) > 0 && (total === 2 || total === 3 || total === 12);
+  const dcFlatLost = (before.dc || 0) > 0 && (total === 7 || total === 11);
+  const passLost =
+    (before.pass || 0) > 0 &&
+    ((!puckBefore.on && (total === 2 || total === 3 || total === 12)) || Boolean(call.sevenOut));
+  const dontLost =
+    (before.dont || 0) > 0 && ((!puckBefore.on && (total === 7 || total === 11)) || Boolean(call.pointMade));
+
+  if (nums.length) {
+    return nums.some((n) => {
+      if (BOXES.includes(n as Box) && boxLost(n as Box)) return true;
+      if (n === total && fieldLost) return true;
+      if (n === total && comeFlatLost) return true;
+      return false;
+    });
+  }
+
+  if (action.target === "field") return fieldLost;
+  if (action.target === "hard") return hardLost;
+  if (action.target === "come") return comeFlatLost || (total === 7 && BOXES.some((n) => (before.comeOn?.[n] ?? 0) > 0));
+  if (action.target === "dc") return dcFlatLost || BOXES.some((n) => total === n && (before.dcOn?.[n] ?? 0) > 0);
+  if (action.target === "lay") return BOXES.some((n) => total === n && (before.lay?.[n] ?? 0) > 0);
+  if (action.target === "place") {
+    return total === 7 && BOXES.some((n) => (before.place?.[n] ?? 0) > 0);
+  }
+  if (action.target === "buy") {
+    return total === 7 && BOXES.some((n) => (before.buy?.[n] ?? 0) > 0);
+  }
+  if (action.target === "pass") return passLost;
+  if (action.target === "dont") return dontLost;
+  return (
+    fieldLost ||
+    hardLost ||
+    comeFlatLost ||
+    dcFlatLost ||
+    passLost ||
+    dontLost ||
+    BOXES.some((n) => boxLost(n))
+  );
 }
 
 function pairAmountFor(action: StrategyAction, point: Box): number {
@@ -1127,6 +1276,7 @@ function applyAction(
     bets.lay = fresh.lay;
     bets.hard = { ...(fresh.hard ?? {}) };
     bets.come = fresh.come ?? 0;
+    bets.dc = fresh.dc ?? 0;
     bets.passOdds = puckOn ? bets.passOdds : 0;
     bets.dontOdds = puckOn ? bets.dontOdds : 0;
     return;
@@ -1148,6 +1298,9 @@ function applyAction(
       bets.come = 0;
       bets.comeOn = {};
       bets.comeOddsOn = {};
+      bets.dc = 0;
+      bets.dcOn = {};
+      bets.dcOddsOn = {};
       return;
     }
     for (const slot of slots) writeSlot(bets, slot, 0);
@@ -1221,6 +1374,10 @@ function planBets(m: CustomStrategy): StartBet[] {
 
 function planCome(m: CustomStrategy): StartBet | undefined {
   return planBets(m).find((b) => b.kind === "come");
+}
+
+function planDc(m: CustomStrategy): StartBet | undefined {
+  return planBets(m).find((b) => b.kind === "dc");
 }
 
 /** Three Point Molly keeps pass plus two come points, then stops betting come. */
@@ -1301,6 +1458,42 @@ function maintainCome(next: OpenBets, m: CustomStrategy, table: TableRules, puck
   return left;
 }
 
+/** Keep one Don't Come flat in the Don't Come box while the point is on. */
+function maintainDc(next: OpenBets, m: CustomStrategy, table: TableRules, puck: Puck, cash?: number) {
+  const dc = planDc(m);
+  if (!dc) return cash;
+  if (!pointFilterAllows(dc.onPoints, puck)) {
+    next.dc = 0;
+    return cash;
+  }
+  let left = cash;
+  if (dc.odds) {
+    for (const box of BOXES) {
+      const flat = next.dcOn?.[box] ?? 0;
+      if (flat > 0 && !(next.dcOddsOn?.[box] ?? 0)) {
+        const stake = oddsStake({ ...dc, kind: "dont" }, flat, box, table, left);
+        if (stake) {
+          next.dcOddsOn = next.dcOddsOn ?? {};
+          next.dcOddsOn[box] = stake;
+        } else if (next.dcOddsOn) {
+          delete next.dcOddsOn[box];
+        }
+        if (left != null) left = Math.max(0, left - stake);
+      }
+    }
+  }
+  if (!next.dc) {
+    let amt = betAmount(dc, table);
+    const slot: Slot = { target: "dc" };
+    if (left != null) amt = affordablePut(slot, 0, amt, table, left);
+    if (amt > 0) {
+      next.dc = amt;
+      if (left != null) left = Math.max(0, left - putCost(slot, 0, amt, table));
+    }
+  }
+  return left;
+}
+
 /** An easy way takes the hardway down. The plan puts that bet back for the next roll. */
 function restoreHard(next: OpenBets, m: CustomStrategy, table: TableRules, roll: Roll, puck: Puck) {
   for (const b of planBets(m)) {
@@ -1344,14 +1537,6 @@ export function afterRoll(
   const box = roll.total as Box;
   const isBox = BOXES.includes(box);
 
-  const beforeList: OpenBets = {
-    ...next,
-    place: { ...next.place },
-    buy: { ...next.buy },
-    lay: { ...next.lay },
-    comeOn: { ...next.comeOn },
-    hard: { ...(next.hard ?? {}) },
-  };
   const workingBefore = beforeSettle ?? bets;
   const pocketStart: OpenBets = {
     ...next,
@@ -1360,6 +1545,8 @@ export function afterRoll(
     lay: { ...next.lay },
     comeOn: { ...next.comeOn },
     comeOddsOn: { ...next.comeOddsOn },
+    dcOn: { ...(next.dcOn ?? {}) },
+    dcOddsOn: { ...(next.dcOddsOn ?? {}) },
     hard: { ...(next.hard ?? {}) },
   };
 
@@ -1410,41 +1597,118 @@ export function afterRoll(
 
   if (call.puck.on) {
     maintainCome(next, m, table, call.puck, left);
+    left = maintainDc(next, m, table, call.puck, left) ?? left;
     restoreHard(next, m, table, roll, call.puck);
     left = pocketAfter(cash, pocketStart, next, table);
   }
 
-  for (const rule of m.rules) {
-    if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, beforeList, rule.id)) continue;
-    if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
-    for (const action of ruleActions(rule)) {
-      applyAction(
-        action,
-        next,
-        table,
-        isBox ? box : null,
-        m,
-        call.puck.on,
-        roll,
-        rule.when.kind,
-        call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
-        left,
-      );
-      left = pocketAfter(cash, pocketStart, next, table);
+  const matchBefore = workingBefore;
+  const pointJustSet = !puckBefore.on && call.puck.on;
+  let activeStep = nextHits.activeStep && nextHits.activeStep >= 1 ? nextHits.activeStep : 1;
+  if (nextHits.stepWait) delete nextHits.stepWait;
+
+  const runStep = (step: number, opts?: { skipSevenOut?: boolean }) => {
+    let fired = false;
+    for (const rule of m.rules) {
+      if (ruleStepOf(rule) !== step) continue;
+      if (opts?.skipSevenOut && rule.when.kind === "sevenOut") continue;
+      if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, matchBefore, rule.id)) continue;
+      if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
+      for (const action of ruleActions(rule)) {
+        applyAction(
+          action,
+          next,
+          table,
+          isBox ? box : null,
+          m,
+          call.puck.on,
+          roll,
+          rule.when.kind,
+          call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
+          left,
+        );
+        left = pocketAfter(cash, pocketStart, next, table);
+      }
+      resetRuleHits(nextHits, rule);
+      fired = true;
     }
-    resetRuleHits(nextHits, rule);
+    return fired;
+  };
+
+  const snapshotStep = (step: number) => {
+    for (const rule of m.rules) {
+      if (ruleStepOf(rule) === step) resetRuleHits(nextHits, rule);
+    }
+  };
+
+  // A session that opens with the point already on skips the come-out and starts follow-ups.
+  if (puckBefore.on && activeStep < 3) {
+    activeStep = 3;
+    snapshotStep(activeStep);
+  }
+
+  if (!puckBefore.on) runStep(1);
+
+  const firstFollowUpAdvance = pointJustSet && activeStep < 3;
+  if (pointJustSet) {
+    runStep(2);
+    if (activeStep < 3) {
+      activeStep = 3;
+      snapshotStep(activeStep);
+    }
   }
 
   if (call.sevenOut) {
+    if (activeStep >= 3) runStep(activeStep, { skipSevenOut: true });
+    for (const rule of m.rules) {
+      if (rule.when.kind !== "sevenOut") continue;
+      if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, matchBefore, rule.id)) continue;
+      if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
+      for (const action of ruleActions(rule)) {
+        applyAction(
+          action,
+          next,
+          table,
+          isBox ? box : null,
+          m,
+          call.puck.on,
+          roll,
+          rule.when.kind,
+          puckBefore.on ? puckBefore.point : undefined,
+          left,
+        );
+        left = pocketAfter(cash, pocketStart, next, table);
+      }
+    }
     return {
       bets: seedFromPlan(m, table, false),
       hits: {},
     };
   }
 
+  if (activeStep >= 3 && !firstFollowUpAdvance) {
+    const last = lastStrategyStep(m.rules);
+    while (activeStep < last && !rulesInStep(m.rules, activeStep).length) {
+      activeStep += 1;
+      snapshotStep(activeStep);
+    }
+    const fired = runStep(activeStep);
+    if (fired && activeStep < last) {
+      activeStep += 1;
+      snapshotStep(activeStep);
+    }
+  }
+
+  if (pointJustSet || (hits.activeStep ?? 1) >= 3 || activeStep >= 3) {
+    nextHits.activeStep = Math.max(activeStep, 3);
+  } else {
+    nextHits.activeStep = 1;
+  }
+
   if (!call.puck.on) {
     next.come = 0;
     next.comeOddsOn = {};
+    next.dc = 0;
   }
 
   return { bets: next, hits: nextHits };
@@ -1454,6 +1718,7 @@ export function afterRoll(
 export const WHEN_OPTIONS: { id: WhenKind; label: string }[] = [
   { id: "hit", label: "If a number hits" },
   { id: "hitsCount", label: "If it hits this many times" },
+  { id: "lose", label: "If a bet loses" },
   { id: "roll", label: "If the roll is" },
   { id: "sevenOut", label: "On seven-out" },
 ];

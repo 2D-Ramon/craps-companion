@@ -21,6 +21,7 @@ export const PUT_UP_QUICK: { id: BetKind; label: string }[] = [
   { id: "lay", label: "Lay" },
   { id: "field", label: "Field" },
   { id: "come", label: "Come" },
+  { id: "dc", label: "Don't Come" },
   { id: "hard", label: "Hard ways" },
 ];
 
@@ -39,7 +40,7 @@ export const EMPTY_PRESS_AMOUNT_SAVE_ERROR = "Enter how much to press on every n
 
 export const ODDS_PAIR_KEYS: OddsPair[] = ["4/10", "5/9", "6/8"];
 
-const BET_KINDS: BetKind[] = ["pass", "dont", "field", "place", "buy", "lay", "come", "hard"];
+const BET_KINDS: BetKind[] = ["pass", "dont", "field", "place", "buy", "lay", "come", "dc", "hard"];
 
 export function isBox(n: unknown): n is Box {
   return n === 4 || n === 5 || n === 6 || n === 8 || n === 9 || n === 10;
@@ -209,7 +210,7 @@ export function cleanPutUpBets(raw: unknown): PutUpBetSpec[] {
       if (!isBox(spec.number)) continue;
       if (target === "hard" && !isHardBox(spec.number)) continue;
       number = spec.number;
-    } else if (target === "come" && isBox(spec.number)) {
+    } else if ((target === "come" || target === "dc") && isBox(spec.number)) {
       number = spec.number;
     }
     const key = slotKey(target, number);
@@ -236,9 +237,9 @@ function specFromLegacy(
     if (dollars) spec.dollars = dollars;
     return spec;
   }
-  if (target === "come" || target === "field" || target === "pass" || target === "dont" || target === "this" || target === "all") {
+  if (target === "come" || target === "dc" || target === "field" || target === "pass" || target === "dont" || target === "this" || target === "all") {
     const spec: PutUpBetSpec = { target };
-    if (target === "come" && isBox(number)) spec.number = number;
+    if ((target === "come" || target === "dc") && isBox(number)) spec.number = number;
     if (dollars) spec.dollars = dollars;
     return spec;
   }
@@ -262,6 +263,11 @@ export function putUpBetsFromAction(action: StrategyAction): PutUpBetSpec[] {
   if (action.target === "come" && actionBoxes(action).length) {
     return actionBoxes(action)
       .map((number) => specFromLegacy("come", number, dollars))
+      .filter((spec): spec is PutUpBetSpec => spec != null);
+  }
+  if (action.target === "dc" && actionBoxes(action).length) {
+    return actionBoxes(action)
+      .map((number) => specFromLegacy("dc", number, dollars))
       .filter((spec): spec is PutUpBetSpec => spec != null);
   }
   const one = specFromLegacy(action.target, action.number, dollars);
@@ -351,6 +357,7 @@ export function putUpBetLabel(spec: PutUpBetSpec): string {
   if (target === "dont") return "Don't Pass";
   if (target === "field") return "Field";
   if (target === "come") return spec.number != null ? `Come ${spec.number}` : "Come";
+  if (target === "dc") return spec.number != null ? `Don't Come ${spec.number}` : "Don't Come";
   if (target === "buy") return `Buy ${spec.number ?? ""}`.trim();
   if (target === "lay") return `Lay ${spec.number ?? ""}`.trim();
   if (target === "hard") return `Hard ${spec.number ?? ""}`.trim();
@@ -481,6 +488,7 @@ export function switchActionKind(action: StrategyAction, kind: ActionKind): Stra
       isNumberedTarget(action.target) ||
       action.target === "field" ||
       action.target === "come" ||
+      action.target === "dc" ||
       action.target === "pass" ||
       action.target === "dont"
         ? action.target

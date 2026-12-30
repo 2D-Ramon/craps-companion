@@ -28,6 +28,13 @@ export type SessionHitCounts = Partial<Record<Box, number>> & {
   pointHits?: Partial<Record<CountTotal, number>>;
   /** Point-on rolls that a working bet covered. Used by hitsCount `bet` rules. */
   betHits?: Partial<Record<CountTotal, number>>;
+  /** Active numbered strategy step. Missing means Step 1 on the come-out. */
+  activeStep?: number;
+  /**
+   * After a follow-up step fires, the next step waits until the following roll.
+   * Missing or false means the active step may evaluate on this roll.
+   */
+  stepWait?: boolean;
 };
 
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
@@ -87,7 +94,7 @@ export type HopKey =
   | "4-4"
   | "5-5";
 
-export type BetKind = "pass" | "dont" | "field" | "place" | "buy" | "lay" | "come" | "hard";
+export type BetKind = "pass" | "dont" | "field" | "place" | "buy" | "lay" | "come" | "dc" | "hard";
 export type BetPhase = "comeout" | "point" | "always";
 
 /** Paired point groups for odds that change with the number. */
@@ -134,6 +141,7 @@ export type WhenKind =
   | "sevenOut"
   | "hit"
   | "hitsCount"
+  | "lose"
   | "roll";
 
 /** How a hitsCount rule counts. Missing keeps the saved shared-count behavior. */
@@ -248,6 +256,11 @@ export type StrategyRule = {
    * Missing or a single entry means the rule still uses `action` alone.
    */
   actions?: StrategyAction[];
+  /**
+   * Numbered builder step. Step 1 is the come-out, Step 2 is when the point is set,
+   * Step 3+ are follow-ups. Missing on a saved rule is filled in by migrateCustom.
+   */
+  step?: number;
   note: string;
 };
 
