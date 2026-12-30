@@ -560,7 +560,8 @@ function applyStartList(
     }
     const slot = startBetSlot(b);
     const cur = slot ? readSlot(bets, slot) : 0;
-    if (left != null && slot && amt > cur) amt = affordablePut(slot, cur, amt, table, left);
+    if (left != null && slot && amt > cur) amt = affordableStart(slot, cur, amt, table, left);
+    if (amt <= 0 && cur <= 0) continue;
     if (b.kind === "pass") bets.pass = amt;
     if (b.kind === "dont") bets.dont = amt;
     if (b.kind === "field") bets.field = amt;
@@ -770,6 +771,24 @@ function affordablePut(slot: Slot, cur: number, want: number, table: TableRules,
   let unit = want;
   while (unit > cur && putCost(slot, cur, unit, table) > cash) unit -= 1;
   return unit;
+}
+
+/** Starting Place, Buy, and Lay bets step down by table unit. Other starts still step by $1. */
+function affordableStart(slot: Slot, cur: number, want: number, table: TableRules, cash: number): number {
+  const unit = pressTableUnit(slot);
+  if (unit <= 1) return affordablePut(slot, cur, want, table, cash);
+  let next = Math.floor(want / unit) * unit;
+  if (slot.target === "buy" && slot.box) {
+    const min = buyMinBet(slot.box, table.min);
+    if (next < min) return cur;
+  }
+  if (slot.target === "lay" && next < table.min) return cur;
+  while (next > cur && putCost(slot, cur, next, table) > cash) next -= unit;
+  if (next <= cur) return cur;
+  if (slot.target === "buy" && slot.box && next < buyMinBet(slot.box, table.min)) return cur;
+  if (slot.target === "lay" && next < table.min) return cur;
+  if (next < unit) return cur;
+  return next;
 }
 
 function pressSlot(bets: OpenBets, custom: CustomStrategy, table: TableRules, slot: Slot, mult: number, create: boolean) {
@@ -1369,16 +1388,23 @@ export function afterRoll(
 
   // Come-out and line bets sit at the top of the builder, so they go up first.
   let left = cash;
+  const comeoutLines = m.comeout.filter((b) => b.kind === "pass" || b.kind === "dont");
+  const comeoutExtras = m.comeout.filter((b) => b.kind !== "pass" && b.kind !== "dont");
   if (!puckBefore.on) {
-    applyStartList(next, m.comeout, table, call.puck.on, call.puck.on ? call.puck.point : undefined, left);
+    applyStartList(next, comeoutLines, table, call.puck.on, call.puck.on ? call.puck.point : undefined, left);
     left = pocketAfter(cash, pocketStart, next, table);
   }
 
   if (!puckBefore.on && call.puck.on) {
-    // Line odds belong to the come-out line bet, so they follow that line and precede Point-on bets.
+    // Line odds belong to the come-out line bet, so they follow that line and precede come-out extras.
     maintainLineOdds(next, m, table, call.puck.point, left);
     left = pocketAfter(cash, pocketStart, next, table);
+    applyStartList(next, comeoutExtras, table, true, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
     applyStartList(next, pointBetsInDisplayOrder(m.point), table, true, call.puck.point, left);
+    left = pocketAfter(cash, pocketStart, next, table);
+  } else if (!puckBefore.on) {
+    applyStartList(next, comeoutExtras, table, false, undefined, left);
     left = pocketAfter(cash, pocketStart, next, table);
   } else if (call.puck.on) {
     maintainLineOdds(next, m, table, call.puck.point, left);

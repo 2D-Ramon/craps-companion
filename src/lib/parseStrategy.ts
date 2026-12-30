@@ -20,7 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
-import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
+import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction, withRuleActions } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -211,6 +211,18 @@ function stripPressAmount(tagged: string, amount: number | undefined): string {
     .replace(new RegExp(`«${amount}»\\s*(?:press|increase)\\b`), " press ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function stripAllPressAmounts(tagged: string): string {
+  let text = tagged;
+  for (let i = 0; i < 8; i++) {
+    const amount = pressAmountIn(text);
+    if (!amount) break;
+    const next = stripPressAmount(text, amount);
+    if (next === text) break;
+    text = next;
+  }
+  return text;
 }
 
 function withoutHardPhrases(t: string): string {
@@ -537,6 +549,16 @@ function splitTriggerAction(rule: string): { trigger: string; action: string } {
   return { trigger: rule.slice(0, actAt), action: rule.slice(actAt) };
 }
 
+/** Split "press $5 and take down 8" into separate Do clauses. "press 6 and 8" stays one Do. */
+function splitDoClauses(action: string): string[] {
+  return action
+    .split(
+      /\s*(?:,|\band\b)\s+(?=(?:power\s*press|press|increase|regress|decrease|take(?:\s+\w+){0,3}\s+(?:down|off)|pull|put\s+up|reset)\b)/i,
+    )
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 function uniqNums(nums: number[]): number[] {
   return [...new Set(nums)].sort((a, b) => a - b);
 }
@@ -646,6 +668,7 @@ function buildTarget(
   }
   if (/\bplace\b/.test(spoken)) return finishTarget("place", actionBoxes.length ? actionBoxes : whenBoxes);
   if (/\bput\s+up\b/.test(spoken) && actionBoxes.length) return finishTarget("place", actionBoxes);
+  if (actionBoxes.length) return finishTarget(kindFromBet(actionBoxes), actionBoxes);
   if (whenBoxes.length) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
   if (/\b(it|that bet)\b/.test(spoken)) return { target: "this" };
   return { target: "all" };
@@ -1013,8 +1036,8 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     const spokenOdds = clauseOdds.oddsByPoint ? clauseOdds.rest : tagged;
     const scoped = extractPointScope(spokenOdds);
     const spokenRaw = scoped.points ? scoped.rest : spokenOdds;
-    const spokenPress = pressAmountIn(spokenRaw);
-    const spoken = spokenPress ? stripPressAmount(spokenRaw, spokenPress) : spokenRaw;
+    // Only a real if/when press may consume a dollar amount. "Place 6, press $5" keeps main's $5 on Place 6.
+    const spoken = hasTrigger(spokenRaw) ? stripAllPressAmounts(spokenRaw) : spokenRaw;
     const money = bookMoney(spoken);
     const bound = bindAmounts(spoken);
     const body = bound.text;
@@ -1226,29 +1249,55 @@ export function parseStrategyText(raw: string): ParsedStrategy {
           ) {
             target.target = "this";
           }
-          const dollars = act === "putUp" ? putUpDollarsIn(spoken) : undefined;
-          const pressAmount = act === "press" ? pressAmountIn(tagged) : undefined;
-          rules.push({
-            id: rid(),
-            when,
-            action: {
-              kind: act,
-              ...target,
+          const { action: actionText } = splitTriggerAction(ruleText);
+          const doClauses = splitDoClauses(actionText.trim() ? actionText : ruleText);
+          const built: StrategyAction[] = [];
+          let leftover = false;
+          for (const clause of doClauses.length ? doClauses : [ruleText]) {
+            const doAct = actionKind(clause);
+            if (!doAct || doAct === "unsupported") {
+              leftover = true;
+              continue;
+            }
+            const doTarget = buildTarget(clause, betText, when, [...comeout, ...point]);
+            if (
+              (doTarget.target === "place" ||
+                doTarget.target === "buy" ||
+                doTarget.target === "lay" ||
+                doTarget.target === "hard") &&
+              doTarget.number == null &&
+              !(doTarget.numbers && doTarget.numbers.length)
+            ) {
+              doTarget.target = "this";
+            }
+            const dollars = doAct === "putUp" ? putUpDollarsIn(clause) ?? putUpDollarsIn(spoken) : undefined;
+            const pressAmount = doAct === "press" ? pressAmountIn(tagged) : undefined;
+            built.push({
+              kind: doAct,
+              ...doTarget,
               ...(dollars ? { dollars } : {}),
               ...(pressAmount ? { pressAmount } : {}),
-            },
-            note: raw.trim(),
-          });
-          madeRule = true;
-          if (!(act === "putUp" && scoped.points)) {
-            ensureTargetBet(target, when, comeout, point, phase);
+            });
+            if (!(doAct === "putUp" && scoped.points)) {
+              ensureTargetBet(doTarget, when, comeout, point, phase);
+            }
           }
-          if (
-            /\$\d+/.test(ruleSlice(display, ruleText)) &&
-            !(act === "putUp" && dollars) &&
-            !(act === "press" && pressAmount)
-          ) {
-            unparsed.push(ruleSlice(display, ruleText));
+          if (!built.length) {
+            unparsed.push(display);
+          } else {
+            const rule: StrategyRule = {
+              id: rid(),
+              when,
+              action: built[0]!,
+              note: raw.trim(),
+            };
+            rules.push(built.length > 1 ? withRuleActions(rule, built) : rule);
+            madeRule = true;
+            const storedPress = built.some((item) => item.kind === "press" && item.pressAmount);
+            const storedPut = built.some((item) => item.kind === "putUp" && item.dollars);
+            if (leftover || (/\$\d+/.test(ruleSlice(display, ruleText)) && !storedPut && !storedPress)) {
+              unparsed.push(ruleSlice(display, ruleText));
+            }
           }
         }
       }

@@ -40,12 +40,13 @@ function plan(partial: Partial<CustomStrategy> & Pick<CustomStrategy, "id" | "na
   };
 }
 
-function play(custom: CustomStrategy, rolls: Roll[]) {
+function play(custom: CustomStrategy, rolls: Roll[], buyIn?: number) {
   return replayTable({
     strategyId: custom.id,
     table,
     rolls,
     customs: [custom],
+    buyIn,
   });
 }
 
@@ -206,4 +207,35 @@ test("saved rule and point-bet order survive save, reload, edit, and hydrate", (
     edited.saved.rules.map((rule) => rule.id),
     ["put-8", "second-on-screen-first-in-array-check"],
   );
+});
+
+test("line odds go up after the line bet and before a come-out Come bet", () => {
+  const custom = plan({
+    id: "custom-odds-before-come",
+    name: "Odds before come",
+    comeout: [
+      bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 30 }),
+      bet({ kind: "come", phase: "comeout", dollars: 10, odds: false }),
+    ],
+  });
+  const played = play(custom, [roll(5)], 45);
+  assert.equal(played.bets.pass, 10);
+  assert.equal(played.bets.passOdds, 30);
+  assert.equal(played.bets.come, 5);
+});
+
+test("a cash-capped Place start lands on a table unit or stays off", () => {
+  const custom = plan({
+    id: "custom-place-unit-cap",
+    name: "Place unit cap",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 30 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 30, onPoints: [5] }),
+    ],
+  });
+  const played = play(custom, [roll(5)], 24);
+  assert.equal(played.bets.pass, 10);
+  assert.equal(played.bets.place[6], 12);
+  assert.equal(played.bets.place[8] ?? 0, 0);
 });

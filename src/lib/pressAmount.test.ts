@@ -254,3 +254,27 @@ test("parser maps press-by amounts onto hits rules and leaves a bare press as a 
   assert.equal(bare.rules[0]?.action.pressAmount, undefined);
   assert.equal(bare.rules[0]?.action.kind, "press");
 });
+
+test("press and take down on the same hit become two Dos", () => {
+  const parsed = parseStrategyText("If 6 hits, press $5 and take down 8");
+  assert.equal(parsed.rules.length, 1);
+  assert.equal(parsed.rules[0]?.when.kind, "hit");
+  assert.deepEqual(parsed.rules[0]?.when.numbers, [6]);
+  const actions = parsed.rules[0]?.actions ?? [parsed.rules[0]!.action];
+  assert.equal(actions.length, 2);
+  assert.equal(actions[0]?.kind, "press");
+  assert.equal(actions[0]?.pressAmount, 5);
+  assert.equal(actions[0]?.target, "place");
+  assert.equal(actions[0]?.number, 6);
+  assert.equal(actions[1]?.kind, "takeDown");
+  assert.equal(actions[1]?.target, "place");
+  assert.equal(actions[1]?.number, 8);
+  assert.equal(parsed.unparsed.length, 0);
+});
+
+test("Place 6, press $5 keeps main's Place 6 $5 and unparsed phrase", () => {
+  const parsed = parseStrategyText("Place 6, press $5");
+  assert.equal(parsed.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 5);
+  assert.equal(parsed.rules.length, 0);
+  assert.deepEqual(parsed.unparsed, ["place 6, press $5"]);
+});
