@@ -302,13 +302,19 @@ test("multi-Do parser keeps literal and named targets", () => {
 
   const come = parseStrategyText("If 6 hits, press $5 and take down the come bet");
   const comeDos = come.rules[0]?.actions ?? [];
+  assert.equal(comeDos[0]?.kind, "press");
+  assert.equal(comeDos[0]?.target, "come");
+  assert.equal(comeDos[0]?.pressAmount, 5);
   assert.equal(comeDos[1]?.kind, "takeDown");
   assert.equal(comeDos[1]?.target, "come");
 
   const field = parseStrategyText("If 6 hits, press $5 and take down the field");
+  assert.equal(field.rules[0]?.actions?.[0]?.target, "field");
   assert.equal(field.rules[0]?.actions?.[1]?.target, "field");
 
   const hard = parseStrategyText("If 6 hits, press $5 and take down hard 6");
+  assert.equal(hard.rules[0]?.actions?.[0]?.target, "hard");
+  assert.equal(hard.rules[0]?.actions?.[0]?.number, 6);
   assert.equal(hard.rules[0]?.actions?.[1]?.target, "hard");
   assert.equal(hard.rules[0]?.actions?.[1]?.number, 6);
 
@@ -316,6 +322,42 @@ test("multi-Do parser keeps literal and named targets", () => {
   assert.equal(collect.rules[0]?.action.kind, "press");
   assert.equal(collect.rules[0]?.action.pressAmount, 5);
   assert.ok(collect.unparsed.some((bit) => /collect/i.test(bit)));
+
+  const collectFirst = parseStrategyText("If 6 hits, collect and press $5");
+  assert.equal(collectFirst.rules[0]?.action.kind, "press");
+  assert.equal(collectFirst.rules[0]?.action.pressAmount, 5);
+  assert.ok(collectFirst.unparsed.some((bit) => /collect/i.test(bit)));
+
+  const removeOdds = parseStrategyText("If 6 hits, press $5 and remove odds");
+  const removeDos = removeOdds.rules[0]?.actions ?? [removeOdds.rules[0]!.action];
+  assert.equal(removeDos[0]?.kind, "press");
+  assert.equal(removeDos[0]?.pressAmount, 5);
+  assert.equal(removeDos[1]?.kind, "pointOdds");
+  assert.equal(removeDos[1]?.oddsAdjust, "set");
+
+  const removeFirst = parseStrategyText("If 6 hits, remove odds and press $5");
+  const removeFirstDos = removeFirst.rules[0]?.actions ?? [];
+  assert.equal(removeFirstDos[0]?.kind, "pointOdds");
+  assert.equal(removeFirstDos[1]?.kind, "press");
+  assert.equal(removeFirstDos[1]?.pressAmount, 5);
+
+  const takeOdds = parseStrategyText("If 6 hits, press $5 and take odds");
+  assert.equal(takeOdds.rules.length, 1);
+  assert.equal(takeOdds.rules[0]?.action.kind, "press");
+  assert.equal(takeOdds.rules[0]?.action.pressAmount, 5);
+  assert.ok(takeOdds.unparsed.some((bit) => /take odds/i.test(bit)));
+
+  const takeOddsFirst = parseStrategyText("If 6 hits, take odds and press $5");
+  assert.equal(takeOddsFirst.rules[0]?.action.kind, "press");
+  assert.equal(takeOddsFirst.rules[0]?.action.pressAmount, 5);
+  assert.ok(takeOddsFirst.unparsed.some((bit) => /take odds/i.test(bit)));
+
+  const comeFirst = parseStrategyText("If 6 hits, take down the come bet and press $5");
+  assert.equal(comeFirst.rules[0]?.actions?.[0]?.kind, "takeDown");
+  assert.equal(comeFirst.rules[0]?.actions?.[0]?.target, "come");
+  assert.equal(comeFirst.rules[0]?.actions?.[1]?.kind, "press");
+  assert.equal(comeFirst.rules[0]?.actions?.[1]?.target, "come");
+  assert.equal(comeFirst.rules[0]?.actions?.[1]?.pressAmount, 5);
 
   const both = parseStrategyText("If 6 hits, press 6 and 8");
   assert.deepEqual(both.rules[0]?.action.numbers, [6, 8]);
