@@ -405,6 +405,8 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /4-10/);
   assert.match(src, /lay \$40 odds/);
   assert.match(src, /place the point \$10 on 4 and 10/);
+  assert.match(src, /take the odds down on the point/);
+  assert.match(src, /\{"4\/10":0,"5\/9":0,"6\/8":0\}/);
 });
 
 test("point-conditional place instructions become onPoints bets, not extra numbers", () => {
@@ -893,6 +895,28 @@ test("bare lay odds fall back to Lay bets and never create a Pass bet", () => {
       [4, 20],
       [6, null],
     ],
+  );
+});
+
+test("take-down odds phrasings become Set point odds at $0", () => {
+  for (const phrase of [
+    "remove odds on the point",
+    "take the odds down on the point",
+    "take down odds behind the point",
+    "When the point is set, take odds down",
+  ]) {
+    const p = parseStrategyText(phrase);
+    assert.equal(p.rules[0]?.action.kind, "pointOdds", phrase);
+    assert.equal(p.rules[0]?.action.oddsAdjust ?? "set", "set", phrase);
+    assert.deepEqual(p.rules[0]?.action.amountsByPair, { "4/10": 0, "5/9": 0, "6/8": 0 }, phrase);
+    assert.equal(p.comeout.some((b) => b.kind === "pass"), false, phrase);
+    assert.equal(p.unparsed.length, 0, phrase);
+  }
+
+  const bare = parseStrategyText("take odds down");
+  assert.equal(
+    bare.rules.some((rule) => rule.action.kind === "pointOdds"),
+    false,
   );
 });
 

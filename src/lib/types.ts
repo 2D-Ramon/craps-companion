@@ -219,7 +219,9 @@ export type StrategyAction = {
   bets?: PutUpBetSpec[];
   /**
    * Pair amounts for Odds on the point and Bet the point number.
-   * A missing or 0 pair means that point pair does nothing.
+   * A missing pair means that point pair does nothing.
+   * On Odds on the point in Set mode, 0 takes the odds down on that pair.
+   * On Bet the point number, 0 still means that pair does nothing.
    */
   amountsByPair?: OddsByPoint;
   /** Which line Odds on the point backs. Missing means Pass line. */

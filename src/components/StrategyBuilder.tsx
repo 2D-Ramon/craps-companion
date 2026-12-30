@@ -37,6 +37,8 @@ import {
   numberedTargetMissingNumbers,
   numbersForTarget,
   oddsAdjustOf,
+  addOddsZeroInvalid,
+  ADD_ODDS_ZERO_WARNING,
   pairAmountsMissing,
   pointBetKindOf,
   putUpBetLabel,
@@ -138,22 +140,43 @@ function OddsDollarsInput({
   );
 }
 
+function pairOddsShown(value: number | undefined, allowZero: boolean): string {
+  if (value == null) return "";
+  if (value > 0) return String(value);
+  if (allowZero && value === 0) return "0";
+  return "";
+}
+
 function PairOddsInput({
   label,
   value,
   onCommit,
   ariaLabel,
   placeholder = "None",
+  allowZero = false,
 }: {
   label: string;
   value?: number;
   onCommit: (n: number | undefined) => void;
   ariaLabel?: string;
   placeholder?: string;
+  allowZero?: boolean;
 }) {
-  const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
+  const [raw, setRaw] = useState(pairOddsShown(value, allowZero));
   const [focused, setFocused] = useState(false);
-  const shown = focused ? raw : value && value > 0 ? String(value) : "";
+  const shown = focused ? raw : pairOddsShown(value, allowZero);
+  function commitRaw(v: string) {
+    if (v === "") {
+      onCommit(undefined);
+      return;
+    }
+    if (v === "0") {
+      onCommit(allowZero ? 0 : undefined);
+      return;
+    }
+    const n = Number(v);
+    onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
+  }
   return (
     <label className="min-w-0 flex flex-col gap-1 text-xs">
       <span className="text-muted">{label}</span>
@@ -172,24 +195,16 @@ function PairOddsInput({
           onPointerDown={(e) => e.stopPropagation()}
           onFocus={() => {
             setFocused(true);
-            setRaw(value && value > 0 ? String(value) : "");
+            setRaw(pairOddsShown(value, allowZero));
           }}
           onChange={(e) => {
             const v = e.target.value.replace(/[^0-9]/g, "");
             setRaw(v);
-            if (v === "" || v === "0") onCommit(undefined);
-            else {
-              const n = Number(v);
-              if (Number.isFinite(n) && n >= 1) onCommit(n);
-            }
+            commitRaw(v);
           }}
           onBlur={() => {
             setFocused(false);
-            if (raw === "" || raw === "0") onCommit(undefined);
-            else {
-              const n = Number(raw);
-              onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
-            }
+            commitRaw(raw);
           }}
           className="w-full min-w-0 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
         />
@@ -231,9 +246,14 @@ function OddsModeSwitch({
   );
 }
 
-function setPairAmount(current: OddsByPoint | undefined, pair: OddsPair, amount: number | undefined): OddsByPoint {
+function setPairAmount(
+  current: OddsByPoint | undefined,
+  pair: OddsPair,
+  amount: number | undefined,
+  keepZero = false,
+): OddsByPoint {
   const next: OddsByPoint = { ...(current ?? {}) };
-  if (amount && amount > 0) next[pair] = amount;
+  if (amount != null && (amount > 0 || (keepZero && amount === 0))) next[pair] = amount;
   else delete next[pair];
   return next;
 }
@@ -1540,18 +1560,23 @@ function setActionPairAmount(
   action: StrategyAction,
   pair: OddsPair,
   amount: number | undefined,
+  keepZero = false,
 ): StrategyAction {
-  return { ...action, amountsByPair: setPairAmount(action.amountsByPair, pair, amount) };
+  return { ...action, amountsByPair: setPairAmount(action.amountsByPair, pair, amount, keepZero) };
 }
 
 function PairAmountBoxes({
   action,
   kindLabel,
   onChange,
+  allowZero = false,
+  hint,
 }: {
   action: StrategyAction;
   kindLabel: string;
   onChange: (action: StrategyAction) => void;
+  allowZero?: boolean;
+  hint: string;
 }) {
   return (
     <div className="space-y-1">
@@ -1562,12 +1587,17 @@ function PairAmountBoxes({
             label={pair.label}
             value={action.amountsByPair?.[pair.key]}
             placeholder="None"
-            ariaLabel={`${pair.label} ${kindLabel} dollars, blank or 0 for nothing`}
-            onCommit={(n) => onChange(setActionPairAmount(action, pair.key, n))}
+            allowZero={allowZero}
+            ariaLabel={
+              allowZero
+                ? `${pair.label} ${kindLabel} dollars, blank for no change`
+                : `${pair.label} ${kindLabel} dollars, blank or 0 for nothing`
+            }
+            onCommit={(n) => onChange(setActionPairAmount(action, pair.key, n, allowZero))}
           />
         ))}
       </div>
-      <p className="text-xs text-muted">Blank or 0 means nothing happens on that point pair.</p>
+      <p className="text-xs text-muted">{hint}</p>
     </div>
   );
 }
@@ -1624,8 +1654,23 @@ function PointOddsDoEditor({
         </button>
       </div>
       <p className="sb-step">Odds by point</p>
-      <PairAmountBoxes action={action} kindLabel="odds" onChange={onChange} />
-      {pairAmountsMissing(action) && (
+      <PairAmountBoxes
+        action={action}
+        kindLabel="odds"
+        onChange={onChange}
+        allowZero
+        hint={
+          adjust === "set"
+            ? "Blank = no change. $0 = take odds down."
+            : "Blank = no change. $0 only works with Set odds to."
+        }
+      />
+      {addOddsZeroInvalid(action) && (
+        <p className="sb-warn" role="alert">
+          {ADD_ODDS_ZERO_WARNING}
+        </p>
+      )}
+      {pairAmountsMissing(action) && !addOddsZeroInvalid(action) && (
         <p className="sb-warn" role="alert">
           {EMPTY_PAIR_AMOUNTS_WARNING}
         </p>
@@ -1670,6 +1715,7 @@ function BetPointDoEditor({
         action={action}
         kindLabel={kind === "buy" ? "buy" : "place"}
         onChange={onChange}
+        hint="Blank or 0 means nothing happens on that point pair."
       />
       {pairAmountsMissing(action) && (
         <p className="sb-warn" role="alert">

@@ -5,12 +5,15 @@ import { parseStrategyText } from "./parseStrategy";
 import { buyVig, dontOddsPays, maxOddsAmount, passOddsPays, workingAmount } from "./payouts";
 import { draftFromCustom } from "./parseStrategy";
 import {
+  ADD_ODDS_ZERO_SAVE_ERROR,
   EMPTY_PAIR_AMOUNTS_SAVE_ERROR,
+  addOddsZeroInvalid,
+  cleanPointOddsAmounts,
   pairAmountsMissing,
   rulesSaveError,
 } from "./ruleActions";
-import { migrateCustom, ruleLine } from "./strategyEngine";
-import { writeCustom } from "./sessionPersist";
+import { migrateCustom, pocketCash, ruleLine } from "./strategyEngine";
+import { parsePersist, writeCustom } from "./sessionPersist";
 import type { CustomStrategy, Die, Roll, StartBet, StrategyRule, TableRules, Total } from "./types";
 
 const table: TableRules = {
@@ -152,7 +155,7 @@ test("Odds on the point does nothing with no line bet, puck off, or a blank pair
         kind: "pointOdds",
         target: "pass",
         lineSide: "pass",
-        amountsByPair: { "6/8": 25, "4/10": 0 },
+        amountsByPair: { "6/8": 25 },
       }),
     ],
   });
@@ -533,9 +536,18 @@ test("empty pair amounts fail the save guard", () => {
     pointBetKind: "place",
     amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
   });
+  const zeroOdds: StrategyRule = pointSetRule({
+    kind: "pointOdds",
+    target: "pass",
+    lineSide: "pass",
+    oddsAdjust: "set",
+    amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+  });
   assert.equal(pairAmountsMissing(emptyOdds.action), true);
   assert.equal(rulesSaveError([emptyOdds]), EMPTY_PAIR_AMOUNTS_SAVE_ERROR);
   assert.equal(rulesSaveError([zeroBet]), EMPTY_PAIR_AMOUNTS_SAVE_ERROR);
+  assert.equal(pairAmountsMissing(zeroOdds.action), false);
+  assert.equal(rulesSaveError([zeroOdds]), null);
   assert.equal(
     rulesSaveError([
       pointSetRule({
@@ -731,6 +743,260 @@ test("a line with odds off and no point-odds rule still takes no odds", () => {
   assert.equal(play(custom, [roll(6)]).bets.passOdds, 0);
   assert.equal(play(custom, [roll(6), roll(9)]).bets.passOdds, 0);
   assert.equal(play(custom, [roll(6), roll(9), roll(7)]).pnl, -10);
+});
+
+test("Set odds to $0 takes Pass and Don't Pass odds down and leaves the line bet up", () => {
+  const pass = plan({
+    id: "custom-point-odds-zero-pass",
+    name: "Take pass odds down",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+      }),
+    ],
+  });
+  for (const point of [4, 10, 5, 9, 6, 8] as const) {
+    const down = play(pass, [roll(point)], 100);
+    assert.equal(down.bets.pass, 10, `pass stays on ${point}`);
+    assert.equal(down.bets.passOdds, 0, `pass odds down on ${point}`);
+    assert.equal(workingAmount(down.bets), 10, `working is the line on ${point}`);
+    assert.equal(pocketCash(100 + down.pnl, down.bets), 90, `bankroll credited on ${point}`);
+  }
+
+  const dont = plan({
+    id: "custom-point-odds-zero-dont",
+    name: "Take don't odds down",
+    comeout: [bet({ kind: "dont", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "dont",
+        lineSide: "dontPass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 0, "6/8": 0 },
+      }),
+    ],
+  });
+  for (const point of [4, 5, 6] as const) {
+    const down = play(dont, [roll(point)], 100);
+    assert.equal(down.bets.dont, 10, `don't stays on ${point}`);
+    assert.equal(down.bets.dontOdds, 0, `don't odds down on ${point}`);
+    assert.equal(workingAmount(down.bets), 10);
+    assert.equal(pocketCash(100 + down.pnl, down.bets), 90);
+  }
+});
+
+test("a blank pair leaves odds up while $0 takes that pair down", () => {
+  const mixed = plan({
+    id: "custom-point-odds-zero-mixed",
+    name: "Mixed take down",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 15 },
+      }),
+    ],
+  });
+  const four = play(mixed, [roll(4)], 100);
+  assert.equal(four.bets.pass, 10);
+  assert.equal(four.bets.passOdds, 0);
+  const five = play(mixed, [roll(5)], 100);
+  assert.equal(five.bets.pass, 10);
+  assert.equal(five.bets.passOdds, 15);
+  const six = play(mixed, [roll(6)], 100);
+  assert.equal(six.bets.pass, 10);
+  assert.equal(six.bets.passOdds, 20);
+});
+
+test("Add odds with $0 is rejected and does not take odds down", () => {
+  const addZero: StrategyRule = pointSetRule({
+    kind: "pointOdds",
+    target: "pass",
+    lineSide: "pass",
+    oddsAdjust: "add",
+    amountsByPair: { "6/8": 0 },
+  });
+  assert.equal(addOddsZeroInvalid(addZero.action), true);
+  assert.equal(rulesSaveError([addZero]), ADD_ODDS_ZERO_SAVE_ERROR);
+
+  const custom = plan({
+    id: "custom-point-odds-add-zero",
+    name: "Add zero",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 20 })],
+    rules: [addZero],
+  });
+  const stayed = play(custom, [roll(6)], 100);
+  assert.equal(stayed.bets.pass, 10);
+  assert.equal(stayed.bets.passOdds, 20);
+});
+
+test("Set $0 survives save, reload, edit, and hydrate", () => {
+  const custom = plan({
+    id: "custom-point-odds-zero-roundtrip",
+    name: "Zero round trip",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: false })],
+    rules: [
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 15 },
+      }),
+    ],
+  });
+  assert.deepEqual(cleanPointOddsAmounts({ "4/10": 0, "5/9": 15 }), { "4/10": 0, "5/9": 15 });
+  const migrated = migrateCustom(custom);
+  assert.equal(migrated.rules[0]?.action.amountsByPair?.["4/10"], 0);
+  assert.equal(migrated.rules[0]?.action.amountsByPair?.["5/9"], 15);
+  assert.equal(migrated.rules[0]?.action.amountsByPair?.["6/8"], undefined);
+
+  const saved = writeCustom(
+    [],
+    {
+      name: "Zero round trip",
+      instructions: [],
+      comeout: custom.comeout,
+      point: [],
+      rules: custom.rules,
+    },
+    undefined,
+    88,
+    "custom-point-odds-zero-roundtrip",
+  );
+  assert.equal(saved.saved.rules[0]?.action.amountsByPair?.["4/10"], 0);
+  const loaded = parsePersist(
+    JSON.stringify({ sessions: [], activeId: null, customStrategies: [saved.saved] }),
+  );
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.action.amountsByPair?.["4/10"], 0);
+  assert.equal(loaded.customStrategies[0]?.rules[0]?.action.amountsByPair?.["5/9"], 15);
+  const edited = writeCustom(
+    saved.customs,
+    {
+      name: "Zero round trip edited",
+      instructions: [],
+      comeout: custom.comeout,
+      point: [],
+      rules: custom.rules,
+    },
+    "custom-point-odds-zero-roundtrip",
+  );
+  assert.equal(edited.saved.rules[0]?.action.amountsByPair?.["4/10"], 0);
+  const replayed = play(edited.saved, [roll(4)], 100);
+  assert.equal(replayed.bets.pass, 10);
+});
+
+test("take-down parser phrasings set $0 on every pair", () => {
+  const phrases = [
+    "remove odds on the point",
+    "take the odds down on the point",
+    "take down odds behind the point",
+    "When the point is set, take odds down",
+  ];
+  for (const phrase of phrases) {
+    const parsed = parseStrategyText(phrase);
+    assert.equal(parsed.rules[0]?.action.kind, "pointOdds", phrase);
+    assert.equal(parsed.rules[0]?.action.oddsAdjust, "set", phrase);
+    assert.deepEqual(
+      parsed.rules[0]?.action.amountsByPair,
+      { "4/10": 0, "5/9": 0, "6/8": 0 },
+      phrase,
+    );
+    assert.equal(parsed.comeout.some((b) => b.kind === "pass"), false, phrase);
+  }
+
+  const bare = parseStrategyText("take odds down");
+  assert.equal(bare.rules.some((rule) => rule.action.kind === "pointOdds"), false);
+});
+
+test("taking odds down then putting up Place 6 uses the freed bankroll", () => {
+  const custom = plan({
+    id: "custom-point-odds-zero-handoff",
+    name: "Take odds down then place",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10, odds: true, oddsDollars: 15 })],
+    rules: [
+      {
+        id: "handoff-zero",
+        when: { kind: "pointOn" },
+        action: {
+          kind: "pointOdds",
+          target: "pass",
+          lineSide: "pass",
+          oddsAdjust: "set",
+          amountsByPair: { "6/8": 0 },
+        },
+        actions: [
+          {
+            kind: "pointOdds",
+            target: "pass",
+            lineSide: "pass",
+            oddsAdjust: "set",
+            amountsByPair: { "6/8": 0 },
+          },
+          { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        ],
+        note: "",
+      },
+    ],
+  });
+  const onlyPlace = plan({
+    ...custom,
+    id: "custom-point-odds-place-only",
+    rules: [
+      {
+        id: "place-only",
+        when: { kind: "pointOn" },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const capped = replayTable({
+    strategyId: onlyPlace.id,
+    table,
+    rolls: [roll(9)],
+    customs: [onlyPlace],
+    startPuck: { on: true, point: 6 },
+    buyIn: 25,
+  });
+  assert.equal(capped.bets.passOdds, 15);
+  assert.ok((capped.bets.place[6] ?? 0) < 12);
+
+  const swapped = replayTable({
+    strategyId: custom.id,
+    table,
+    rolls: [roll(9)],
+    customs: [custom],
+    startPuck: { on: true, point: 6 },
+    buyIn: 25,
+  });
+  assert.equal(swapped.bets.pass, 10);
+  assert.equal(swapped.bets.passOdds, 0);
+  assert.equal(swapped.bets.place[6], 12);
+});
+
+test("point Do summaries name a $0 take-down", () => {
+  assert.equal(
+    ruleLine(
+      pointSetRule({
+        kind: "pointOdds",
+        target: "pass",
+        lineSide: "pass",
+        oddsAdjust: "set",
+        amountsByPair: { "4/10": 0, "5/9": 15 },
+      }),
+    ),
+    "When the point is set → Odds on the point (4/10 take down, 5/9 $15)",
+  );
 });
 
 test("older press rules stay unchanged", () => {

@@ -20,7 +20,7 @@ import {
   rid,
   startBet,
 } from "./strategyEngine";
-import { cleanAmountsByPair, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
+import { cleanPointOddsAmounts, defaultBetPointAction, defaultPointOddsAction } from "./ruleActions";
 
 const BOXES: Box[] = [4, 5, 6, 8, 9, 10];
 const BUY_BOXES: Box[] = [4, 5, 9, 10];
@@ -322,6 +322,14 @@ function wordForBox(box: Box): string {
   return ({ 4: "four", 5: "five", 6: "six", 8: "eight", 9: "nine", 10: "ten" } as Record<Box, string>)[box];
 }
 
+function takePointOddsDown(t: string): boolean {
+  return (
+    /\bremove\s+(?:the\s+)?odds\b/.test(t) ||
+    /\btake\s+(?:the\s+)?odds\s+down\b/.test(t) ||
+    /\btake\s+down\s+(?:the\s+)?(?:(?:don't|dont)\s+pass\s+|pass\s+)?odds\b/.test(t)
+  );
+}
+
 function pointDoKind(t: string): "pointOdds" | "betPoint" | null {
   if (/\bodds\b/.test(t) && pointOddsAnchored(t)) return "pointOdds";
   if (/\bplace\s+(?:the\s+)?point(?:\s+number)?\b/.test(t)) return "betPoint";
@@ -342,7 +350,7 @@ function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefine
       rememberPair(found, pairFromPhrase(m[2] ?? ""), Number(m[1] ?? 0));
     }
   }
-  if (Object.keys(found).length) return cleanAmountsByPair(found);
+  if (Object.keys(found).length) return cleanPointOddsAmounts(found);
   if (loose.length === 1 && loose[0]! > 0) {
     const n = Math.round(loose[0]!);
     return { "4/10": n, "5/9": n, "6/8": n };
@@ -353,12 +361,15 @@ function pointDoAmounts(tagged: string, loose: number[]): OddsByPoint | undefine
 function pointDoAction(tagged: string, body: string, loose: number[]): StrategyAction | null {
   const kind = pointDoKind(body) ?? pointDoKind(tagged);
   if (!kind) return null;
-  const amountsByPair = pointDoAmounts(tagged, loose);
+  const takeDown = kind === "pointOdds" && (takePointOddsDown(body) || takePointOddsDown(tagged));
+  const amountsByPair = takeDown
+    ? { "4/10": 0, "5/9": 0, "6/8": 0 }
+    : pointDoAmounts(tagged, loose);
   if (kind === "pointOdds") {
     const dont =
       (/\b(?:don't|dont)\b/.test(body) && /\bpass\b/.test(body)) ||
       (/\blay\b/.test(tagged) && /\bodds\b/.test(tagged));
-    const add = /\b(?:add|more|raise|increase)\b/.test(body);
+    const add = !takeDown && /\b(?:add|more|raise|increase)\b/.test(body);
     return defaultPointOddsAction({
       lineSide: dont ? "dontPass" : "pass",
       amountsByPair,
@@ -375,6 +386,8 @@ function stripPointDoPhrases(t: string): string {
   const pair = `(?:${PAIR_SRC})`;
   return t
     .replace(/\b(?:put\s+)?(?:«\d+»\s*)?odds(?:\s+of)?(?:\s*«\d+»)?\s+(?:behind|on)\s+(?:the\s+)?point\b/gi, " ")
+    .replace(/\b(?:remove|take(?:\s+down)?)\s+(?:the\s+)?odds(?:\s+down)?\b/gi, " ")
+    .replace(/\btake\s+down\s+(?:the\s+)?odds\b/gi, " ")
     .replace(/\blay\s+(?:«\d+»\s*)?odds\b/gi, " ")
     .replace(/\b(?:place|buy)\s+(?:the\s+)?point(?:\s+number)?\b/gi, " ")
     .replace(new RegExp(`«\\d+»\\s*(?:odds\\s+)?(?:on|for)?\\s*(?:the\\s+)?${pair}`, "gi"), " ")

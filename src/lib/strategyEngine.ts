@@ -35,6 +35,7 @@ import type { RollCall } from "./puck";
 import {
   actionBoxes as numberedActionBoxes,
   cleanAmountsByPair,
+  cleanPointOddsAmounts,
   cleanPutUpBets,
   isNumberedTarget,
   isPointDoKind,
@@ -135,7 +136,7 @@ export function cleanAction(raw: StrategyAction): StrategyAction {
     action.kind = "pointOdds";
     action.lineSide = lineSide;
     action.target = lineSide === "dontPass" ? "dont" : "pass";
-    action.amountsByPair = cleanAmountsByPair(raw.amountsByPair) ?? {};
+    action.amountsByPair = cleanPointOddsAmounts(raw.amountsByPair) ?? {};
     action.oddsAdjust = oddsAdjustOf(raw);
     delete action.pointBetKind;
     delete action.number;
@@ -416,7 +417,7 @@ export function actionLabel(a: StrategyAction): string {
   if (a.kind === "working") return `Mark ${tgt} working`;
   if (a.kind === "reset") return "Reset to starting bets";
   if (a.kind === "pointOdds") {
-    const pairs = pairAmountsLabel(a.amountsByPair);
+    const pairs = pairAmountsLabel(a.amountsByPair, { zeroMeansDown: oddsAdjustOf(a) === "set" });
     const inside = pairs ? ` (${pairs})` : "";
     const dont = lineSideOf(a) === "dontPass";
     if (oddsAdjustOf(a) === "add") {
@@ -888,6 +889,13 @@ function pairAmountFor(action: StrategyAction, point: Box): number {
   return named && named > 0 ? named : 0;
 }
 
+/** Named Odds on the point amount, or undefined when that pair is blank. 0 is a real amount. */
+function pointOddsAmountFor(action: StrategyAction, point: Box): number | undefined {
+  const amounts = cleanPointOddsAmounts(action.amountsByPair);
+  const named = amounts?.[oddsPairFor(point)];
+  return named == null ? undefined : named;
+}
+
 /** Set or add Pass / Don't Pass odds for the current point pair. */
 function applyPointOdds(
   a: StrategyAction,
@@ -898,12 +906,18 @@ function applyPointOdds(
   cash?: number,
 ) {
   if (!puckOn || point == null) return;
-  const named = pairAmountFor(a, point);
-  if (!named) return;
+  const named = pointOddsAmountFor(a, point);
+  if (named == null) return;
   const laying = lineSideOf(a) === "dontPass";
   const flat = laying ? bets.dont || 0 : bets.pass || 0;
   if (!(flat > 0)) return;
   const cur = laying ? bets.dontOdds || 0 : bets.passOdds || 0;
+  if (oddsAdjustOf(a) === "set" && named === 0) {
+    if (laying) bets.dontOdds = 0;
+    else bets.passOdds = 0;
+    return;
+  }
+  if (!(named > 0)) return;
   const max = maxOddsAmount(flat, point, table, laying);
   let want = oddsAdjustOf(a) === "add" ? cur + named : named;
   want = Math.min(Math.max(0, Math.round(want)), max);
