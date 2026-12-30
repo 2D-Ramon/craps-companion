@@ -391,7 +391,8 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   const src = readFileSync(new URL("../app/api/strategy-parse/route.ts", import.meta.url), "utf8");
   assert.match(src, /buy \(4,5,9,10\)/);
   assert.match(src, /lay \(4,5,6,8,9,10\)/);
-  assert.match(src, /come, hard \(4,6,8,10\)/);
+  assert.match(src, /come, dc \(Don't Come\), hard \(4,6,8,10\)/);
+  assert.match(src, /when.kind: comeout \| pointOn \| pointSet \| pointMade \| sevenOut \| hit \| hitsCount \| lose \| roll/);
   assert.match(src, /Never treat a dollar amount as a box/);
   assert.match(src, /unparsed/);
   assert.match(src, /oddsDollars/);

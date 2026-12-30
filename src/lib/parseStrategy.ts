@@ -608,6 +608,12 @@ function buildWhen(rule: string, betNumbers: number[]): StrategyWhen {
   const { trigger } = splitTriggerAction(rule);
   const scope = trigger;
   if (/\bseven[-\s]?out\b/.test(rule)) return { kind: "sevenOut" };
+  if (/\b(loses?|lost|lose)\b/.test(rule) && !/\bhit/.test(rule)) {
+    let nums = boxesIn(rule);
+    if (!nums.length) nums = uniqNums(numbersIn(stripCounts(rule))).filter((n): n is Box => isBox(n));
+    else nums = uniqNums(nums).filter((n): n is Box => isBox(n));
+    return { kind: "lose", number: nums[0], numbers: nums.length ? nums : undefined };
+  }
   if (/\b(point is made|makes the point|made the point)\b/.test(rule)) return { kind: "pointMade" };
   if (/\b(point is set|point is established|point established|sets the point)\b/.test(rule)) {
     return { kind: "pointSet" };
@@ -652,6 +658,11 @@ function finishTarget(
     if (nums.length === 1) return { target: "come", number: nums[0] };
     return { target: "come" };
   }
+  if (kind === "dc") {
+    if (nums.length > 1) return { target: "dc", number: nums[0], numbers: nums };
+    if (nums.length === 1) return { target: "dc", number: nums[0] };
+    return { target: "dc" };
+  }
   if (kind === "hard") {
     const h = nums.filter(isHardWay);
     if (h.length > 1) return { target: "hard", number: h[0], numbers: h };
@@ -692,13 +703,16 @@ function buildTarget(
     return "place";
   };
   if (/\bfield\b/.test(spoken)) return { target: "field" };
+  if (/\b(?:don't|dont)\s+come\b/.test(spoken)) return finishTarget("dc", actionBoxes);
   if (/\b(?:don't|dont)\b/.test(spoken) && /\bpass\b/.test(spoken)) return { target: "dont" };
   if (/\bpass\b/.test(spoken)) return { target: "pass" };
   if (/\bhard\b/.test(spoken)) {
     const named = actionBoxes.length ? actionBoxes : hardMentions(spoken);
     return finishTarget("hard", named.length ? named : whenBoxes);
   }
-  if (/\bcome\b/.test(spoken) && !/\bcome\s*out\b/.test(spoken)) return finishTarget("come", actionBoxes);
+  if (/\bcome\b/.test(spoken) && !/\bcome\s*out\b/.test(spoken) && !/\b(?:don't|dont)\s+come\b/.test(spoken)) {
+    return finishTarget("come", actionBoxes);
+  }
   if (/\bbuy\b/.test(spoken)) return finishTarget("buy", actionBoxes.length ? actionBoxes : whenBoxes);
   if (/\blay\b/.test(spoken)) return finishTarget("lay", actionBoxes.length ? actionBoxes : whenBoxes);
   if (/\b(both|them)\b/.test(spoken) && whenBoxes.length > 1) return finishTarget(kindFromBet(whenBoxes), whenBoxes);
@@ -746,6 +760,7 @@ function bookMoney(tagged: string): MoneyBook {
   const flat = new Map<string, number>();
   const specs: { re: RegExp; kind: string }[] = [
     { re: /\b(?:don't|dont)\s+pass\b|\bdark\s+side\b/gi, kind: "dont" },
+    { re: /\b(?:don't|dont)\s+come\b/gi, kind: "dc" },
     { re: /\bpass\s+line\b|\bpass\b/gi, kind: "pass" },
     { re: /\bplace\b/gi, kind: "place" },
     { re: /\bbuy\b/gi, kind: "buy" },
@@ -947,6 +962,7 @@ export function extractByPointOdds(tagged: string): { rest: string; oddsByPoint:
 function betSegments(tagged: string): { kind: string; text: string }[] {
   const specs: { re: RegExp; kind: string }[] = [
     { re: /\b(?:don't|dont)\s+pass\b|\bdark\s+side\b/gi, kind: "dont" },
+    { re: /\b(?:don't|dont)\s+come\b/gi, kind: "dc" },
     { re: /\bpass\s+line\b|\bpass\b/gi, kind: "pass" },
     { re: /\bcome\s+bets?\b|\bcome\s+with\b|\bcome\b(?!\s*out)/gi, kind: "come" },
     { re: /\b(?:3|three)[-\s]?point\s+molly\b|\bmolly\b/gi, kind: "molly" },
@@ -1142,10 +1158,12 @@ export function parseStrategyText(raw: string): ParsedStrategy {
     const right =
       has(betText, /\b(pass\s+line|pass\s+and\s+odds|pass\s+with\s+odds)\b/) ||
       (has(betText, /\bpass\b/) && !has(betText, /\bdon't\b|\bdont\b/) && !has(betText, /\bpress\b/));
+    const dontCome = has(betText, /\b(?:don't|dont)\s+come\b/);
     const come =
-      has(betText, /\bcome\s+bets?\b/) ||
-      has(betText, /\bcome\s+with\s+odds\b/) ||
-      (has(betText, /\bcome\b/) && !has(betText, /\bcome\s*out\b/));
+      !dontCome &&
+      (has(betText, /\bcome\s+bets?\b/) ||
+        has(betText, /\bcome\s+with\s+odds\b/) ||
+        (has(betText, /\bcome\b/) && !has(betText, /\bcome\s*out\b/)));
 
     const dest = phase === "comeout" ? comeout : point;
     if (clauseField) {
@@ -1216,6 +1234,15 @@ export function parseStrategyText(raw: string): ParsedStrategy {
       pushBet(point, "come", "point", {
         ...(noOddsSaid(comeSeg.rest) ? { odds: false } : lineOddsExtra(comeSeg.rest, comeSeg.oddsByPoint)),
         dollars: booked(money, "come"),
+        onPoints,
+      });
+      madeBet = true;
+    }
+    if (dontCome) {
+      const dcSeg = extractByPointOdds(segmentFor(tagged, "dc"));
+      pushBet(point, "dc", "point", {
+        ...(noOddsSaid(dcSeg.rest) ? { odds: false } : lineOddsExtra(dcSeg.rest, dcSeg.oddsByPoint)),
+        dollars: booked(money, "dc"),
         onPoints,
       });
       madeBet = true;
@@ -1462,6 +1489,9 @@ function ensureTargetBet(
   }
   if (target.target === "come" && !boxes.length && !hasKindNumber(comeout, point, "come")) {
     pushBet(point, "come", "point", { odds: true });
+  }
+  if (target.target === "dc" && !boxes.length && !hasKindNumber(comeout, point, "dc")) {
+    pushBet(point, "dc", "point", { odds: true });
   }
   if (target.target === "place") {
     for (const n of boxes) {

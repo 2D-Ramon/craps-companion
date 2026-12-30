@@ -1,5 +1,63 @@
 /* Point-on strategy builder. Mobile-first, both Pit Boss and Midnight Arena. */
 
+.sb-step-card,
+.sb-step-rules,
+.sb-prompt {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sb-step-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  scroll-margin-bottom: 7.5rem;
+}
+
+.sb-preview {
+  padding-bottom: 7.5rem;
+}
+
+.sb-step-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--gold);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.sb-prompt {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.sb-add-rule,
+.sb-add-step {
+  min-height: 44px;
+  border-radius: 0.5rem;
+  font-weight: 700;
+}
+
+.sb-add-rule {
+  border: 1px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.sb-add-step {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--gold);
+  font-size: 1rem;
+  padding: 0.55rem 0.75rem;
+}
+
 .sb-point,
 .sb-any,
 .sb-block,
@@ -376,7 +434,9 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-type,
 html.dir-A .felt-bg:not(.shell-practice) .sb-remove-block,
 html.dir-A .felt-bg:not(.shell-practice) .sb-remove-bet,
 html.dir-A .felt-bg:not(.shell-practice) .sb-remove-do,
-html.dir-A .felt-bg:not(.shell-practice) .sb-add-do {
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-do,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-rule,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-step {
   border-radius: 3px !important;
   font-family: var(--font-display);
   letter-spacing: 0.04em;
@@ -396,7 +456,9 @@ html.dir-A .felt-bg:not(.shell-practice) .sb-hits-modes .sb-type {
 }
 
 html.dir-A .felt-bg:not(.shell-practice) .sb-if-btn,
-html.dir-A .felt-bg:not(.shell-practice) .sb-add-do {
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-do,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-rule,
+html.dir-A .felt-bg:not(.shell-practice) .sb-add-step {
   border: 2px solid var(--gold) !important;
   background: color-mix(in srgb, var(--gold) 18%, #03140e) !important;
   color: var(--gold) !important;
@@ -419,7 +481,9 @@ html.dir-C .felt-bg:not(.shell-practice) .sb-type,
 html.dir-C .felt-bg:not(.shell-practice) .sb-remove-block,
 html.dir-C .felt-bg:not(.shell-practice) .sb-remove-bet,
 html.dir-C .felt-bg:not(.shell-practice) .sb-remove-do,
-html.dir-C .felt-bg:not(.shell-practice) .sb-add-do {
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-do,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-rule,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-step {
   border-radius: 8px !important;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -444,7 +508,9 @@ html.dir-C .felt-bg:not(.shell-practice) select.sb-rule-select {
 }
 
 html.dir-C .felt-bg:not(.shell-practice) .sb-if-btn,
-html.dir-C .felt-bg:not(.shell-practice) .sb-add-do {
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-do,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-rule,
+html.dir-C .felt-bg:not(.shell-practice) .sb-add-step {
   border: 1px dashed var(--gold) !important;
   background: transparent !important;
   color: var(--gold) !important;

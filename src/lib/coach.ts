@@ -53,7 +53,7 @@ function nextRule(session: Session, custom: CustomStrategy | null): string {
     const k = r.when.kind;
     if (k === "sevenOut") continue;
     if (k === "comeout" && on) continue;
-    if ((k === "pointOn" || k === "hit" || k === "hitsCount" || k === "pointSet") && !on) continue;
+    if ((k === "pointOn" || k === "hit" || k === "hitsCount" || k === "lose" || k === "pointSet") && !on) continue;
     return ruleLine(r);
   }
   return ruleLine(custom.rules[0]);

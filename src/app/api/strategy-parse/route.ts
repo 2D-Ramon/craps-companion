@@ -25,7 +25,7 @@ Phases:
 - comeout: puck off. Pass and Don't Pass live here. Other bets stay off.
 - point: after a point is established. Place, buy, lay, field, come, and hard ways live here.
 
-Bets: pass, dont, field, place (4,5,6,8,9,10), buy (4,5,9,10), lay (4,5,6,8,9,10), come, hard (4,6,8,10).
+Bets: pass, dont, field, place (4,5,6,8,9,10), buy (4,5,9,10), lay (4,5,6,8,9,10), come, dc (Don't Come), hard (4,6,8,10).
 dollars: the wager. "$10", "12 dollars", and "5 bucks" are dollars on that bet. Never treat a dollar amount as a box or bet number.
 workingComeout: true only if they say the bet stays working on the come-out.
 odds: true on pass, don't pass, and come when they want odds.
@@ -35,11 +35,13 @@ onPoints: optional point filter on a point-on bet. "If the point is 6, place $12
 onlyOnPoints: optional point filter on a rule. "If 8 hits when the point is 6, press Place 8" is a hit-8 rule with onlyOnPoints [6]. "If point is 4 or 10, put up Place 6 $12" is pointOn with onlyOnPoints [4,10] and putUp dollars 12. Do not set onlyOnPoints on pointSet.
 
 Come bets are point-on. A come bet wins on 7 or 11, loses on 2, 3, or 12, and travels to 4, 5, 6, 8, 9, or 10.
+Don't Come (kind dc) is point-on. It wins on 2 or 3, loses on 7 or 11, pushes on 12, and travels to a box. After it travels, 7 wins and the number loses. A Don't Come on a box stays up through a come-out after the point is made.
+"If a bet loses", "if these lose", "if the field loses", and "if hard 6 loses" are when.kind lose.
 Hard ways are Hard 4, Hard 6, Hard 8, and Hard 10 only.
 Three Point Molly = pass with odds on the come-out, plus a come bet with odds while the point is on.
 
 Rules (if / when / after). Use the trigger they actually said:
-when.kind: comeout | pointOn | pointSet | pointMade | sevenOut | hit | hitsCount | roll
+when.kind: comeout | pointOn | pointSet | pointMade | sevenOut | hit | hitsCount | lose | roll
 when.numbers: every number the rule covers (both, either, and, inside). Do not keep only the first.
 when.number: the first of those, or the roll total for "if 11 rolls"
 when.hits: N for hitsCount. "twice" and "the second hit" are 2. "three hits" is 3.
@@ -47,7 +49,7 @@ when.hitsMode: total | each. "a total of 4 times", "4 hits total", and "4 total 
 when.hitsCountOnly: bet | any. "on numbers I have bets on" and "only my bets" are bet. "any of" and "whether or not I have a bet" are any. Omit when they did not say. Missing acts as bet.
 action.kind: press | powerPress | regress | decrease | takeDown | putUp | pointOdds | betPoint | reset
 Do not emit sameBet, off, or working. Put that phrase in unparsed instead.
-action.target: pass | dont | field | place | buy | lay | come | hard | this | all
+action.target: pass | dont | field | place | buy | lay | come | dc | hard | this | all
 Keep the bet type. A buy press targets buy, a lay press targets lay, a field press targets field, a come press targets come, a hardway press targets hard. Never use place for those.
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
 action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
@@ -120,6 +122,7 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
         hitsMode: rule.when.hitsMode ?? match.when.hitsMode,
         hitsCountOnly: rule.when.hitsCountOnly ?? match.when.hitsCountOnly,
       },
+      step: rule.step ?? match.step,
       action: {
         ...rule.action,
         dollars: rule.action.dollars ?? match.action.dollars,
@@ -189,8 +192,10 @@ function hydrateRules(raw: unknown): StrategyRule[] {
     const when = (r.when ?? {}) as Record<string, unknown>;
     const extras = Array.isArray(r.actions) ? r.actions.map(hydrateAction) : [];
     const action = extras[0] ?? hydrateAction(r.action);
+    const step = Number(r.step);
     const rule: StrategyRule = {
       id: rid(),
+      ...(Number.isFinite(step) && step >= 1 ? { step: Math.round(step) } : {}),
       when: {
         kind: (when.kind as StrategyRule["when"]["kind"]) || "hit",
         number: when.number != null ? Number(when.number) : undefined,

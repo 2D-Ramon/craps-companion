@@ -295,42 +295,49 @@ test("rule actions change the bet type they name", () => {
     rules: [
       rule({
         id: "field",
+        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "press", target: "field" },
         note: "",
       }),
       rule({
         id: "buy",
+        step: 3,
         when: { kind: "hit", numbers: [4] },
         action: { kind: "regress", target: "buy", number: 4 },
         note: "",
       }),
       rule({
         id: "hard",
+        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "powerPress", target: "hard", number: 6 },
         note: "",
       }),
       rule({
         id: "pass",
+        step: 3,
         when: { kind: "pointMade" },
         action: { kind: "press", target: "pass" },
         note: "",
       }),
       rule({
         id: "down",
+        step: 3,
         when: { kind: "hit", numbers: [9] },
         action: { kind: "takeDown", target: "come" },
         note: "",
       }),
       rule({
         id: "up",
+        step: 3,
         when: { kind: "hit", numbers: [5] },
         action: { kind: "putUp", target: "place", number: 5 },
         note: "",
       }),
       rule({
         id: "less",
+        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "decrease", target: "place", number: 6 },
         note: "",
@@ -1010,30 +1017,35 @@ test("multi-number press, take down, decrease, regress, and power press hit ever
     rules: [
       {
         id: "press",
+        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "press", target: "place", number: 5, numbers: [5, 6, 8] },
         note: "",
       },
       {
         id: "power",
+        step: 3,
         when: { kind: "roll", numbers: [3] },
         action: { kind: "powerPress", target: "hard", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "less",
+        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "decrease", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "min",
+        step: 3,
         when: { kind: "roll", numbers: [12] },
         action: { kind: "regress", target: "buy", number: 4, numbers: [4, 10] },
         note: "",
       },
       {
         id: "down",
+        step: 3,
         when: { kind: "roll", numbers: [9] },
         action: { kind: "takeDown", target: "place", number: 5, numbers: [5, 6] },
         note: "",
@@ -1083,18 +1095,21 @@ test("legacy collect, off, and working stay no-ops even with several numbers", (
     rules: [
       {
         id: "collect",
+        step: 3,
         when: { kind: "roll", numbers: [2] },
         action: { kind: "sameBet", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "off",
+        step: 3,
         when: { kind: "roll", numbers: [3] },
         action: { kind: "off", target: "place", number: 6, numbers: [6, 8] },
         note: "",
       },
       {
         id: "working",
+        step: 3,
         when: { kind: "roll", numbers: [11] },
         action: { kind: "working", target: "place", number: 6, numbers: [6, 8] },
         note: "",
@@ -1141,7 +1156,7 @@ test("ruleLine lists mixed putUp bets and multi-number press targets", () => {
 test("WHEN_OPTIONS hides come-out and point-phase triggers kept for saved rules", () => {
   const offered = WHEN_OPTIONS.map((o) => o.id);
   const legacy = LEGACY_WHEN_OPTIONS.map((o) => o.id);
-  assert.deepEqual(offered, ["hit", "hitsCount", "roll", "sevenOut"]);
+  assert.deepEqual(offered, ["hit", "hitsCount", "lose", "roll", "sevenOut"]);
   assert.deepEqual(legacy, ["comeout", "pointSet", "pointOn", "pointMade"]);
   for (const id of legacy) {
     assert.equal(offered.includes(id), false);
@@ -1354,7 +1369,9 @@ test("legacy hitsCount sums selected numbers and fires once on the Nth hit", () 
   const afterPoint = play(custom, [roll(5)]);
   assert.equal(afterPoint.puck.on && afterPoint.puck.point, 5);
   assert.equal(afterPoint.bets.place[6], 12);
-  assert.deepEqual(afterPoint.hits, {});
+  assert.equal(afterPoint.hits.activeStep, 3);
+  assert.equal(afterPoint.hits[6] ?? 0, 0);
+  assert.equal(afterPoint.hits[8] ?? 0, 0);
 
   const firstSix = play(custom, [roll(5), roll(6)]);
   assert.equal(firstSix.hits[6], 1);

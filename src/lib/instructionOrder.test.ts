@@ -59,12 +59,14 @@ test("Press before Put up Place 8 leaves Place 8 at the put-up amount", () => {
     rules: [
       {
         id: "press-first",
+        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "press", target: "place", number: 8 },
         note: "",
       },
       {
         id: "put-second",
+        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "putUp", target: "place", number: 8, dollars: 12 },
         note: "",
@@ -85,12 +87,14 @@ test("Put up Place 8 before Press raises the new Place 8", () => {
     rules: [
       {
         id: "put-first",
+        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "putUp", target: "place", number: 8, dollars: 12 },
         note: "",
       },
       {
         id: "press-second",
+        step: 3,
         when: { kind: "hit", numbers: [6] },
         action: { kind: "press", target: "place", number: 8 },
         note: "",
@@ -110,12 +114,14 @@ test("two rules on the same roll run in listed order", () => {
     rules: [
       {
         id: "press",
+        step: 3,
         when: { kind: "hit", numbers: [5] },
         action: { kind: "press", target: "place", number: 5, pressAmount: 5 },
         note: "",
       },
       {
         id: "up",
+        step: 3,
         when: { kind: "hit", numbers: [5] },
         action: { kind: "putUp", target: "place", number: 5, dollars: 30 },
         note: "",

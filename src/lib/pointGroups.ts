@@ -8,7 +8,7 @@ export const BUY_NUMBERS: Box[] = [4, 5, 6, 8, 9, 10];
 export const LAY_NUMBERS: Box[] = [4, 5, 6, 8, 9, 10];
 export const HARD_NUMBERS: HardWay[] = [4, 6, 8, 10];
 
-export type PointQuickKind = "place" | "buy" | "lay" | "field" | "come" | "hard";
+export type PointQuickKind = "place" | "buy" | "lay" | "field" | "come" | "dc" | "hard";
 
 export type PointRuleBlock = {
   id: string;
