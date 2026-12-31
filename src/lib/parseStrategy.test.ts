@@ -411,6 +411,8 @@ test("the AI prompt lists buy, lay, come, hard ways, and dollars", () => {
   assert.match(src, /Remove don't pass odds on the point/);
   assert.match(src, /\{"4\/10":0,"5\/9":0,"6\/8":0\}/);
   assert.match(src, /pressAmount/);
+  assert.match(src, /pressAmountsByNumber/);
+  assert.match(src, /pressTimes/);
   assert.match(src, /press \$5/);
 });
 

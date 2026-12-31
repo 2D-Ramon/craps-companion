@@ -37,6 +37,9 @@ export const ADD_ODDS_ZERO_WARNING = "$0 only works with Set odds to";
 export const ADD_ODDS_ZERO_SAVE_ERROR = "$0 only works with Set odds to on every Add odds rule.";
 export const EMPTY_PRESS_AMOUNT_WARNING = "Enter how much to press";
 export const EMPTY_PRESS_AMOUNT_SAVE_ERROR = "Enter how much to press on every new Press rule.";
+export const EMPTY_PRESS_NUMBER_WARNING = "Enter how much to press on every shown number";
+export const EMPTY_PRESS_NUMBER_SAVE_ERROR =
+  "Enter how much to press on every shown number of every new Press rule.";
 
 export const ODDS_PAIR_KEYS: OddsPair[] = ["4/10", "5/9", "6/8"];
 
@@ -384,19 +387,150 @@ export function numberedTargetMissingNumbers(action: StrategyAction): boolean {
   return actionBoxes(action).length === 0;
 }
 
-/** New Press actions start at 0 until the player enters an amount. Missing stays a full press. */
+/** Place, Buy, Lay, Number that hit, and All bets take one press amount per box. */
+export function usesPerNumberPress(action: Pick<StrategyAction, "kind" | "target">): boolean {
+  if (action.kind !== "press") return false;
+  return (
+    action.target === "place" ||
+    action.target === "buy" ||
+    action.target === "lay" ||
+    action.target === "this" ||
+    action.target === "all"
+  );
+}
+
+/** Number boxes a Press Do should show. Empty when the target uses one amount. */
+export function pressAmountBoxes(action: StrategyAction): Box[] {
+  if (!usesPerNumberPress(action)) return [];
+  if (action.target === "this" || action.target === "all") return [...BOXES];
+  return actionBoxes(action);
+}
+
+/** Keep only real box amounts. Missing or 0 stays empty so that number is still blank. */
+export function cleanPressAmountsByNumber(raw: unknown): Partial<Record<Box, number>> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = raw as Record<string, unknown>;
+  const next: Partial<Record<Box, number>> = {};
+  for (const n of BOXES) {
+    const value = src[n] ?? src[String(n)];
+    const amount = Number(value);
+    if (Number.isFinite(amount) && amount > 0) next[n] = Math.round(amount);
+  }
+  return next;
+}
+
+export function cleanPressTimes(raw: unknown): number | undefined {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return undefined;
+  return Math.round(n);
+}
+
+/** Amount shown in a number box. A legacy single pressAmount fills every shown box. */
+export function pressAmountForBox(action: StrategyAction, box: Box): number | undefined {
+  const named = action.pressAmountsByNumber?.[box];
+  if (named && named > 0) return named;
+  if (action.pressAmountsByNumber == null && action.pressAmount && action.pressAmount > 0) {
+    return action.pressAmount;
+  }
+  return undefined;
+}
+
+export function pressNumberAmountsLabel(action: StrategyAction): string {
+  const boxes = pressAmountBoxes(action);
+  return boxes
+    .map((box) => {
+      const amount = pressAmountForBox(action, box);
+      return amount && amount > 0 ? `${box} $${amount}` : "";
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+export function pressTimesLabel(action: StrategyAction): string {
+  const times = cleanPressTimes(action.pressTimes);
+  if (!times) return "";
+  return times === 1 ? "1 time" : `${times} times`;
+}
+
+/** Drop amounts for numbers this Press no longer shows. */
+export function prunePressAmounts(action: StrategyAction): StrategyAction {
+  if (action.kind !== "press") {
+    const next = { ...action };
+    delete next.pressAmount;
+    delete next.pressAmountsByNumber;
+    delete next.pressTimes;
+    return next;
+  }
+  const next = { ...action };
+  const times = cleanPressTimes(next.pressTimes);
+  if (times) next.pressTimes = times;
+  else delete next.pressTimes;
+  if (!usesPerNumberPress(next)) {
+    delete next.pressAmountsByNumber;
+    return next;
+  }
+  const shown = new Set(pressAmountBoxes(next));
+  const current = cleanPressAmountsByNumber(next.pressAmountsByNumber) ?? {};
+  if (next.pressAmountsByNumber == null && next.pressAmount !== 0) {
+    delete next.pressAmountsByNumber;
+    return next;
+  }
+  const kept: Partial<Record<Box, number>> = {};
+  for (const box of BOXES) {
+    if (!shown.has(box)) continue;
+    if (current[box] && current[box]! > 0) kept[box] = current[box];
+  }
+  next.pressAmountsByNumber = kept;
+  if (next.target !== "this" && next.target !== "all") delete next.pressAmount;
+  return next;
+}
+
+/**
+ * New Press actions start blank until the player enters an amount.
+ * Missing amount on a saved Press stays a full press.
+ */
 export function pressAmountMissing(action: StrategyAction): boolean {
-  return action.kind === "press" && action.pressAmount === 0;
+  if (action.kind !== "press") return false;
+  if (usesPerNumberPress(action)) {
+    if (action.pressAmountsByNumber == null && action.pressAmount == null) return false;
+    if (action.pressAmountsByNumber == null && action.pressAmount === 0) return true;
+    if (action.pressAmountsByNumber == null && action.pressAmount && action.pressAmount > 0) return false;
+    const shown = pressAmountBoxes(action);
+    if (!shown.length) return action.pressAmountsByNumber != null;
+    if (shown.some((box) => !(pressAmountForBox(action, box) && pressAmountForBox(action, box)! > 0))) {
+      return true;
+    }
+    if (
+      (action.target === "this" || action.target === "all") &&
+      action.pressAmountsByNumber != null &&
+      !(action.pressAmount && action.pressAmount > 0)
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return action.pressAmount === 0;
 }
 
 export function defaultPressAction(extra: Partial<StrategyAction> = {}): StrategyAction {
+  const target = extra.target ?? "place";
   const next: StrategyAction = {
     kind: "press",
-    target: extra.target ?? "place",
-    pressAmount: extra.pressAmount ?? 0,
+    target,
   };
   if (extra.number != null) next.number = extra.number;
   if (extra.numbers?.length) next.numbers = extra.numbers;
+  if (extra.pressTimes) next.pressTimes = extra.pressTimes;
+  if (usesPerNumberPress(next)) {
+    next.pressAmountsByNumber = cleanPressAmountsByNumber(extra.pressAmountsByNumber) ?? {};
+    if ((target === "this" || target === "all") && extra.pressAmount != null) {
+      next.pressAmount = extra.pressAmount;
+    } else if (target === "this" || target === "all") {
+      next.pressAmount = 0;
+    }
+  } else {
+    next.pressAmount = extra.pressAmount ?? 0;
+  }
   return next;
 }
 
@@ -423,7 +557,9 @@ export function actionDoProblem(action: StrategyAction): string | null {
   if (numberedTargetMissingNumbers(action)) return EMPTY_NUMBERS_WARNING;
   if (addOddsZeroInvalid(action)) return ADD_ODDS_ZERO_WARNING;
   if (pairAmountsMissing(action)) return EMPTY_PAIR_AMOUNTS_WARNING;
-  if (pressAmountMissing(action)) return EMPTY_PRESS_AMOUNT_WARNING;
+  if (pressAmountMissing(action)) {
+    return usesPerNumberPress(action) ? EMPTY_PRESS_NUMBER_WARNING : EMPTY_PRESS_AMOUNT_WARNING;
+  }
   return null;
 }
 
@@ -447,6 +583,9 @@ export function rulesSaveError(rules: StrategyRule[]): string | null {
   }
   if (rules.some((rule) => ruleActions(rule).some((action) => pairAmountsMissing(action)))) {
     return EMPTY_PAIR_AMOUNTS_SAVE_ERROR;
+  }
+  if (rules.some((rule) => ruleActions(rule).some((action) => pressAmountMissing(action) && usesPerNumberPress(action)))) {
+    return EMPTY_PRESS_NUMBER_SAVE_ERROR;
   }
   if (rules.some((rule) => ruleActions(rule).some((action) => pressAmountMissing(action)))) {
     return EMPTY_PRESS_AMOUNT_SAVE_ERROR;
@@ -478,7 +617,7 @@ export function switchActionKind(action: StrategyAction, kind: ActionKind): Stra
           ? "dont"
           : "pass"
         : pointBetKindOf(action);
-    if (kind === "press") return defaultPressAction({ target });
+    if (kind === "press") return defaultPressAction({ target, number: action.number, numbers: action.numbers });
     return { kind, target };
   }
   if (kind === "putUp") {
@@ -504,14 +643,19 @@ export function switchActionKind(action: StrategyAction, kind: ActionKind): Stra
       .filter((bet) => putUpTargetOf(bet) === putUpTargetOf(first) && bet.number != null)
       .map((bet) => bet.number as Box);
     if (rest.length > 1) next.numbers = BOXES.filter((n) => rest.includes(n));
-    if (kind === "press") next.pressAmount = 0;
+    if (kind === "press") return prunePressAmounts(defaultPressAction({ target: next.target, number: next.number, numbers: next.numbers }));
     return next;
   }
   const next: StrategyAction = { ...action, kind, dollars: undefined, bets: undefined };
   delete next.dollars;
   delete next.bets;
-  if (kind === "press") next.pressAmount = action.kind === "press" ? (action.pressAmount ?? 0) : 0;
-  else delete next.pressAmount;
+  if (kind === "press") {
+    if (action.kind === "press") return prunePressAmounts(next);
+    return prunePressAmounts(defaultPressAction({ target: next.target, number: next.number, numbers: next.numbers }));
+  }
+  delete next.pressAmount;
+  delete next.pressAmountsByNumber;
+  delete next.pressTimes;
   return next;
 }
 
@@ -536,7 +680,7 @@ export function setActionTarget(
     delete next.numbers;
   }
   delete next.bets;
-  return next;
+  return next.kind === "press" ? prunePressAmounts(next) : next;
 }
 
 export function toggleActionNumber(action: StrategyAction, n: Box): StrategyAction {
@@ -553,5 +697,5 @@ export function toggleActionNumber(action: StrategyAction, n: Box): StrategyActi
   next.number = nextNums[0];
   if (nextNums.length > 1) next.numbers = nextNums;
   else delete next.numbers;
-  return next;
+  return next.kind === "press" ? prunePressAmounts(next) : next;
 }

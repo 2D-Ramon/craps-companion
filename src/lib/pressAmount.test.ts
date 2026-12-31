@@ -6,6 +6,8 @@ import { draftFromCustom } from "./parseStrategy";
 import { buyVig } from "./payouts";
 import {
   EMPTY_PRESS_AMOUNT_SAVE_ERROR,
+  EMPTY_PRESS_NUMBER_SAVE_ERROR,
+  pressAmountBoxes,
   pressAmountMissing,
   rulesSaveError,
 } from "./ruleActions";
@@ -187,7 +189,15 @@ test("a new blank Press amount fails the save guard, and a filled amount round-t
     note: "",
   };
   assert.equal(pressAmountMissing(blank.action), true);
-  assert.equal(rulesSaveError([blank]), EMPTY_PRESS_AMOUNT_SAVE_ERROR);
+  assert.equal(rulesSaveError([blank]), EMPTY_PRESS_NUMBER_SAVE_ERROR);
+
+  const blankField: StrategyRule = {
+    id: "blank-field-press",
+    when: { kind: "hit", numbers: [6] },
+    action: { kind: "press", target: "field", pressAmount: 0 },
+    note: "",
+  };
+  assert.equal(rulesSaveError([blankField]), EMPTY_PRESS_AMOUNT_SAVE_ERROR);
 
   const filled: StrategyRule = {
     ...blank,
@@ -408,4 +418,336 @@ test("Place 6, press $5 keeps main's Place 6 $5 and unparsed phrase", () => {
   assert.equal(parsed.point.find((b) => b.kind === "place" && b.number === 6)?.dollars, 5);
   assert.equal(parsed.rules.length, 0);
   assert.deepEqual(parsed.unparsed, ["place 6, press $5"]);
+});
+
+test("per-number Press uses 6/8 $6, 5/9 $5, and 4/10 $5 with table-unit snap", () => {
+  const custom = plan({
+    id: "custom-press-numbers",
+    name: "Press numbers",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 4, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 5, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 10, dollars: 10 }),
+    ],
+    rules: [
+      {
+        id: "press-nums",
+        when: { kind: "hit", numbers: [6] },
+        action: {
+          kind: "press",
+          target: "place",
+          number: 4,
+          numbers: [4, 5, 6, 8, 9, 10],
+          pressAmountsByNumber: { 4: 5, 5: 5, 6: 6, 8: 6, 9: 5, 10: 5 },
+        },
+        note: "",
+      },
+    ],
+  });
+  const pressed = play(custom, [roll(5), roll(6)]);
+  assert.equal(pressed.bets.place[4], 15);
+  assert.equal(pressed.bets.place[5], 15);
+  assert.equal(pressed.bets.place[6], 18);
+  assert.equal(pressed.bets.place[8], 18);
+  assert.equal(pressed.bets.place[9], 15);
+  assert.equal(pressed.bets.place[10], 15);
+  assert.equal(
+    ruleLine(custom.rules[0]!),
+    "If 6 hits → Press (4 $5, 5 $5, 6 $6, 8 $6, 9 $5, 10 $5)",
+  );
+});
+
+test("per-number Press still stops at the remaining bankroll", () => {
+  const custom = plan({
+    id: "custom-press-numbers-bank",
+    name: "Press numbers bank",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "press-bank-num",
+        when: { kind: "roll", numbers: [2] },
+        action: {
+          kind: "press",
+          target: "place",
+          number: 6,
+          pressAmountsByNumber: { 6: 12 },
+        },
+        note: "",
+      },
+    ],
+  });
+  const short = play(custom, [roll(5), roll(2)], 24);
+  assert.equal(short.bets.place[6], 12);
+});
+
+test("Press amount boxes show only the selected numbers, or every box for this and all", () => {
+  assert.deepEqual(
+    pressAmountBoxes({ kind: "press", target: "place", number: 6, numbers: [6, 8] }),
+    [6, 8],
+  );
+  assert.deepEqual(
+    pressAmountBoxes({ kind: "press", target: "place", number: 5, numbers: [5, 6, 8, 9] }),
+    [5, 6, 8, 9],
+  );
+  assert.deepEqual(pressAmountBoxes({ kind: "press", target: "this" }), [4, 5, 6, 8, 9, 10]);
+  assert.deepEqual(pressAmountBoxes({ kind: "press", target: "all" }), [4, 5, 6, 8, 9, 10]);
+  assert.deepEqual(pressAmountBoxes({ kind: "press", target: "field" }), []);
+  assert.deepEqual(pressAmountBoxes({ kind: "press", target: "hard", number: 6 }), []);
+});
+
+test("a blank shown Press number box blocks save, and filled per-number amounts round-trip", () => {
+  const blank: StrategyRule = {
+    id: "blank-press-numbers",
+    when: { kind: "hit", numbers: [5, 6, 8, 9] },
+    action: {
+      kind: "press",
+      target: "place",
+      number: 5,
+      numbers: [5, 6, 8, 9],
+      pressAmountsByNumber: { 5: 5, 6: 6, 8: 6 },
+    },
+    note: "",
+  };
+  assert.equal(pressAmountMissing(blank.action), true);
+  assert.equal(rulesSaveError([blank]), EMPTY_PRESS_NUMBER_SAVE_ERROR);
+
+  const filled: StrategyRule = {
+    ...blank,
+    action: {
+      ...blank.action,
+      pressAmountsByNumber: { 5: 5, 6: 6, 8: 6, 9: 5 },
+      pressTimes: 2,
+    },
+  };
+  assert.equal(rulesSaveError([filled]), null);
+  assert.equal(ruleLine(filled), "If 5 or 6 or 8 or 9 hits → Press (5 $5, 6 $6, 8 $6, 9 $5) · 2 times");
+
+  const saved = writeCustom(
+    [],
+    {
+      name: "Press numbers save",
+      instructions: [],
+      comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+      point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+      rules: [filled],
+    },
+    undefined,
+    22,
+    "custom-press-numbers-save",
+  );
+  assert.deepEqual(saved.saved.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 5 });
+  assert.equal(saved.saved.rules[0]?.action.pressTimes, 2);
+  assert.deepEqual(migrateCustom(saved.saved).rules[0]?.action.pressAmountsByNumber, {
+    5: 5,
+    6: 6,
+    8: 6,
+    9: 5,
+  });
+  assert.equal(draftFromCustom(saved.saved).rules[0]?.action.pressTimes, 2);
+
+  const edited = writeCustom(
+    saved.customs,
+    {
+      name: "Press numbers save",
+      instructions: [],
+      comeout: saved.saved.comeout,
+      point: saved.saved.point,
+      rules: [
+        {
+          ...saved.saved.rules[0]!,
+          action: {
+            ...saved.saved.rules[0]!.action,
+            pressAmountsByNumber: { 5: 5, 6: 12, 8: 12, 9: 5 },
+            pressTimes: 3,
+          },
+        },
+      ],
+    },
+    saved.saved.id,
+  );
+  assert.equal(edited.saved.rules[0]?.action.pressAmountsByNumber?.[6], 12);
+  assert.equal(edited.saved.rules[0]?.action.pressTimes, 3);
+  assert.equal(migrateCustom(edited.saved).rules[0]?.action.pressTimes, 3);
+});
+
+test("legacy single pressAmount still fills every shown number and keeps the old summary", () => {
+  const custom = plan({
+    id: "custom-press-legacy-amount",
+    name: "Legacy press amount",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 8, dollars: 12 }),
+    ],
+    rules: [
+      {
+        id: "legacy-amount",
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6, numbers: [6, 8], pressAmount: 5 },
+        note: "",
+      },
+    ],
+  });
+  const pressed = play(custom, [roll(5), roll(6)]);
+  assert.equal(pressed.bets.place[6], 18);
+  assert.equal(pressed.bets.place[8], 18);
+  const migrated = migrateCustom(custom).rules[0]!.action;
+  assert.equal(migrated.pressAmount, 5);
+  assert.equal(migrated.pressAmountsByNumber, undefined);
+  assert.equal(ruleLine(custom.rules[0]!), "If 6 hits → Press $5 (Place 6 and 8)");
+});
+
+test("Press how many times stops after N presses, including the repeating final step", () => {
+  const custom = plan({
+    id: "custom-press-times",
+    name: "Press times",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "press-twice",
+        step: 3,
+        when: { kind: "hit", numbers: [6] },
+        action: {
+          kind: "press",
+          target: "place",
+          number: 6,
+          pressAmount: 6,
+          pressTimes: 2,
+        },
+        note: "",
+      },
+    ],
+  });
+  const first = play(custom, [roll(5), roll(6)]);
+  assert.equal(first.bets.place[6], 18);
+  assert.equal(first.hits.pressCounts?.["press-twice#0"], 1);
+  const second = play(custom, [roll(5), roll(6), roll(6)]);
+  assert.equal(second.bets.place[6], 24);
+  assert.equal(second.hits.pressCounts?.["press-twice#0"], 2);
+  const third = play(custom, [roll(5), roll(6), roll(6), roll(6)]);
+  assert.equal(third.bets.place[6], 24);
+  assert.equal(third.hits.activeStep, 3);
+});
+
+test("seven-out resets the Press count, and a Step 1 reset does too", () => {
+  const custom = plan({
+    id: "custom-press-times-reset",
+    name: "Press times reset",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "press-twice",
+        step: 3,
+        when: { kind: "hit", numbers: [6] },
+        action: {
+          kind: "press",
+          target: "place",
+          number: 6,
+          pressAmount: 6,
+          pressTimes: 2,
+        },
+        note: "",
+      },
+    ],
+  });
+  const afterTwo = play(custom, [roll(5), roll(6), roll(6)]);
+  assert.equal(afterTwo.bets.place[6], 24);
+  const seven = play(custom, [roll(5), roll(6), roll(6), roll(7)]);
+  assert.equal(seven.puck.on, false);
+  assert.deepEqual(seven.hits, {});
+  const next = play(custom, [roll(5), roll(6), roll(6), roll(7), roll(4), roll(6)]);
+  assert.equal(next.bets.place[6], 18);
+  assert.equal(next.hits.pressCounts?.["press-twice#0"], 1);
+
+  const comeoutPress = plan({
+    id: "custom-press-times-step1",
+    name: "Press times step 1",
+    comeout: [
+      bet({ kind: "pass", phase: "comeout", dollars: 10 }),
+      bet({ kind: "field", phase: "comeout", dollars: 10, workingComeout: true }),
+    ],
+    point: [],
+    rules: [
+      {
+        id: "comeout-press",
+        step: 1,
+        when: { kind: "comeout" },
+        action: { kind: "press", target: "field", pressAmount: 5, pressTimes: 1 },
+        note: "",
+      },
+    ],
+  });
+  const firstCome = play(comeoutPress, [roll(11)]);
+  assert.equal(firstCome.hits.activeStep, 1);
+  assert.equal(firstCome.hits.pressCounts, undefined);
+});
+
+test("a non-final Press still fires and advances after the N-limit only blocks later presses", () => {
+  const custom = plan({
+    id: "custom-press-times-advance",
+    name: "Press times advance",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 6, dollars: 12 })],
+    rules: [
+      {
+        id: "step3-press",
+        step: 3,
+        when: { kind: "hit", numbers: [6] },
+        action: {
+          kind: "press",
+          target: "place",
+          number: 6,
+          pressAmount: 6,
+          pressTimes: 1,
+        },
+        note: "",
+      },
+      {
+        id: "step4-press",
+        step: 4,
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6, pressAmount: 6 },
+        note: "",
+      },
+    ],
+  });
+  const first = play(custom, [roll(5), roll(6)]);
+  assert.equal(first.bets.place[6], 18);
+  assert.equal(first.hits.activeStep, 4);
+  const second = play(custom, [roll(5), roll(6), roll(6)]);
+  assert.equal(second.bets.place[6], 24);
+});
+
+test("parser maps mixed per-number Press amounts and a times limit", () => {
+  const mixed = parseStrategyText(
+    "Place 5, 6, 8 and 9. If 6 hits, press $6 on 6 and 8 and $5 on 5 and 9, 2 times",
+  );
+  assert.equal(mixed.rules[0]?.when.kind, "hit");
+  assert.deepEqual(mixed.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 5 });
+  assert.equal(mixed.rules[0]?.action.pressTimes, 2);
+  assert.equal(mixed.rules[0]?.action.pressAmount, undefined);
+  assert.equal(mixed.unparsed.length, 0);
+  assert.equal(ruleLine(mixed.rules[0]!), "If 6 hits → Press (5 $5, 6 $6, 8 $6, 9 $5) · 2 times");
+
+  const pairs = parseStrategyText("If 6 hits, press $6 on 6/8 and $5 on 5/9 twice");
+  assert.deepEqual(pairs.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 5 });
+  assert.equal(pairs.rules[0]?.action.pressTimes, 2);
+  assert.equal(pairs.unparsed.length, 0);
+
+  const times = parseStrategyText("If 6 hits, press 2 times");
+  assert.equal(times.rules[0]?.when.kind, "hit");
+  assert.equal(times.rules[0]?.action.pressTimes, 2);
+  assert.equal(times.rules[0]?.action.pressAmount, undefined);
+  assert.equal(times.unparsed.length, 0);
+
+  const leftover = parseStrategyText("If 6 hits, press $6 on 6 and 8 and $5 on 5 and 9 and collect");
+  assert.deepEqual(leftover.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 5 });
+  assert.ok(leftover.unparsed.some((bit) => /collect/i.test(bit)));
 });

@@ -97,6 +97,43 @@
   height: 44px;
 }
 
+.sb-press-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sb-press-grid label span.flex {
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.sb-press-grid input {
+  min-height: 44px;
+  height: 44px;
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
+}
+
+@media (max-width: 370px) {
+  .sb-press-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sb-press-times {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.75rem;
+}
+
 .sb-do {
   display: flex;
   flex-direction: column;

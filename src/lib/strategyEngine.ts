@@ -38,6 +38,8 @@ import {
   actionBoxes as numberedActionBoxes,
   cleanAmountsByPair,
   cleanPointOddsAmounts,
+  cleanPressAmountsByNumber,
+  cleanPressTimes,
   cleanPutUpBets,
   isNumberedTarget,
   isPointDoKind,
@@ -45,10 +47,14 @@ import {
   oddsAdjustOf,
   pairAmountsLabel,
   pointBetKindOf,
+  pressNumberAmountsLabel,
+  pressTimesLabel,
+  prunePressAmounts,
   putUpBetsFromAction,
   putUpBetsLabel,
   putUpTargetOf,
   ruleActions,
+  usesPerNumberPress,
   withRuleActions,
 } from "./ruleActions";
 
@@ -129,11 +135,29 @@ export function cleanAction(raw: StrategyAction): StrategyAction {
     raw.kind === "press" && raw.pressAmount != null && Number.isFinite(Number(raw.pressAmount))
       ? Math.max(0, Math.round(Number(raw.pressAmount)))
       : undefined;
+  const pressAmountsByNumber =
+    raw.kind === "press" && raw.pressAmountsByNumber != null
+      ? cleanPressAmountsByNumber(raw.pressAmountsByNumber) ?? {}
+      : undefined;
+  const pressTimes = raw.kind === "press" ? cleanPressTimes(raw.pressTimes) : undefined;
   const action = { ...raw };
   if (dollars) action.dollars = dollars;
   else delete action.dollars;
   if (raw.kind === "press" && pressAmount != null) action.pressAmount = pressAmount;
   else delete action.pressAmount;
+  if (raw.kind === "press" && pressAmountsByNumber != null) action.pressAmountsByNumber = pressAmountsByNumber;
+  else delete action.pressAmountsByNumber;
+  if (raw.kind === "press" && pressTimes) action.pressTimes = pressTimes;
+  else delete action.pressTimes;
+  if (raw.kind === "press") {
+    const pruned = prunePressAmounts(action);
+    action.pressAmount = pruned.pressAmount;
+    action.pressAmountsByNumber = pruned.pressAmountsByNumber;
+    action.pressTimes = pruned.pressTimes;
+    if (action.pressAmount == null) delete action.pressAmount;
+    if (action.pressAmountsByNumber == null) delete action.pressAmountsByNumber;
+    if (action.pressTimes == null) delete action.pressTimes;
+  }
   if (raw.kind === "putUp" && Array.isArray(raw.bets)) {
     action.bets = cleanPutUpBets(raw.bets);
   } else {
@@ -456,8 +480,20 @@ export function actionTargetLabel(a: StrategyAction): string {
 export function actionLabel(a: StrategyAction): string {
   const tgt = actionTargetLabel(a);
   if (a.kind === "press") {
+    const times = pressTimesLabel(a);
+    const timesBit = times ? ` · ${times}` : "";
+    if (usesPerNumberPress(a) && a.pressAmountsByNumber != null) {
+      const nums = pressNumberAmountsLabel(a);
+      const other =
+        (a.target === "this" || a.target === "all") && a.pressAmount && a.pressAmount > 0
+          ? `${nums ? ", " : ""}other $${Math.round(a.pressAmount)}`
+          : "";
+      const inside = `${nums}${other}`;
+      return inside ? `Press (${inside})${timesBit}` : `Press ${tgt}${timesBit}`;
+    }
     const amt = a.pressAmount && a.pressAmount > 0 ? ` $${Math.round(a.pressAmount)}` : "";
-    return amt ? `Press${amt} (${tgt})` : `Press ${tgt}`;
+    const base = amt ? `Press${amt} (${tgt})` : `Press ${tgt}`;
+    return `${base}${timesBit}`;
   }
   if (a.kind === "powerPress") return `Power press ${tgt}`;
   if (a.kind === "regress") return `Regress ${tgt} to min`;
@@ -1022,6 +1058,8 @@ function cloneHitMap(hits: SessionHitCounts): SessionHitCounts {
   else delete next.pointHits;
   if (hits.betHits) next.betHits = { ...hits.betHits };
   else delete next.betHits;
+  if (hits.pressCounts) next.pressCounts = { ...hits.pressCounts };
+  else delete next.pressCounts;
   if (!hits.byRule) {
     delete next.byRule;
     return next;
@@ -1245,6 +1283,51 @@ function applyBetPoint(
   if (unit > cur) writeSlot(bets, slot, unit);
 }
 
+function pressUsesAmount(a: StrategyAction): boolean {
+  if (a.kind !== "press") return false;
+  if (a.pressAmountsByNumber != null) return true;
+  return Boolean(a.pressAmount && a.pressAmount > 0);
+}
+
+/** Dollars this Press adds to one slot. Per-number amounts win when that map is set. */
+function pressAddAmount(a: StrategyAction, slot: Slot): number {
+  if (a.pressAmountsByNumber != null) {
+    if (slot.box) {
+      const named = a.pressAmountsByNumber[slot.box];
+      return named && named > 0 ? named : 0;
+    }
+    return a.pressAmount && a.pressAmount > 0 ? Math.round(a.pressAmount) : 0;
+  }
+  return a.pressAmount && a.pressAmount > 0 ? Math.round(a.pressAmount) : 0;
+}
+
+function pressCountKey(ruleId: string, index: number): string {
+  return `${ruleId}#${index}`;
+}
+
+function pressLimitReached(
+  hits: SessionHitCounts,
+  ruleId: string,
+  index: number,
+  action: StrategyAction,
+): boolean {
+  const limit = cleanPressTimes(action.pressTimes);
+  if (!limit || action.kind !== "press") return false;
+  return (hits.pressCounts?.[pressCountKey(ruleId, index)] ?? 0) >= limit;
+}
+
+function bumpPressCount(
+  hits: SessionHitCounts,
+  ruleId: string,
+  index: number,
+  action: StrategyAction,
+) {
+  if (action.kind !== "press" || !cleanPressTimes(action.pressTimes)) return;
+  const key = pressCountKey(ruleId, index);
+  hits.pressCounts = { ...(hits.pressCounts ?? {}) };
+  hits.pressCounts[key] = (hits.pressCounts[key] ?? 0) + 1;
+}
+
 function applyAction(
   a: StrategyAction,
   bets: OpenBets,
@@ -1346,10 +1429,11 @@ function applyAction(
     }
     return;
   }
-  if (a.kind === "press" && a.pressAmount && a.pressAmount > 0) {
+  if (a.kind === "press" && pressUsesAmount(a)) {
     let left = cash;
     for (const slot of slots) {
-      left = pressSlotByAmount(bets, table, slot, Math.round(a.pressAmount), left);
+      const amount = pressAddAmount(a, slot);
+      if (amount && amount > 0) left = pressSlotByAmount(bets, table, slot, amount, left);
     }
     return;
   }
@@ -1614,7 +1698,8 @@ export function afterRoll(
       if (opts?.skipSevenOut && rule.when.kind === "sevenOut") continue;
       if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, matchBefore, rule.id)) continue;
       if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
-      for (const action of ruleActions(rule)) {
+      ruleActions(rule).forEach((action, index) => {
+        if (pressLimitReached(nextHits, rule.id, index, action)) return;
         applyAction(
           action,
           next,
@@ -1627,8 +1712,9 @@ export function afterRoll(
           call.puck.on ? call.puck.point : puckBefore.on ? puckBefore.point : undefined,
           left,
         );
+        bumpPressCount(nextHits, rule.id, index, action);
         left = pocketAfter(cash, pocketStart, next, table);
-      }
+      });
       resetRuleHits(nextHits, rule);
       fired = true;
     }
@@ -1664,7 +1750,8 @@ export function afterRoll(
       if (rule.when.kind !== "sevenOut") continue;
       if (!matchWhen(rule.when, rule.action, puckBefore, call, roll, nextHits, matchBefore, rule.id)) continue;
       if (!pointFilterAllows(rule.when.onlyOnPoints, puckInForce(puckBefore, call))) continue;
-      for (const action of ruleActions(rule)) {
+      ruleActions(rule).forEach((action, index) => {
+        if (pressLimitReached(nextHits, rule.id, index, action)) return;
         applyAction(
           action,
           next,
@@ -1677,8 +1764,9 @@ export function afterRoll(
           puckBefore.on ? puckBefore.point : undefined,
           left,
         );
+        bumpPressCount(nextHits, rule.id, index, action);
         left = pocketAfter(cash, pocketStart, next, table);
-      }
+      });
     }
     return {
       bets: seedFromPlan(m, table, false),
@@ -1703,6 +1791,7 @@ export function afterRoll(
     nextHits.activeStep = Math.max(activeStep, 3);
   } else {
     nextHits.activeStep = 1;
+    delete nextHits.pressCounts;
   }
 
   if (!call.puck.on) {
