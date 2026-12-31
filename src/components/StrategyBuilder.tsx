@@ -29,6 +29,7 @@ import {
   EMPTY_NUMBERS_WARNING,
   EMPTY_PAIR_AMOUNTS_WARNING,
   EMPTY_PRESS_AMOUNT_WARNING,
+  EMPTY_PRESS_NUMBER_WARNING,
   EMPTY_PUT_UP_WARNING,
   PUT_UP_QUICK,
   actionBoxes,
@@ -41,7 +42,11 @@ import {
   addOddsZeroInvalid,
   ADD_ODDS_ZERO_WARNING,
   pairAmountsMissing,
+  pressAmountBoxes,
+  pressAmountForBox,
   pressAmountMissing,
+  prunePressAmounts,
+  usesPerNumberPress,
   pointBetKindOf,
   putUpBetLabel,
   putUpBetsFromAction,
@@ -429,7 +434,7 @@ function blankRule(step: number): StrategyRule {
     id: rid(),
     step,
     when: step <= 2 ? { kind: step === 1 ? "comeout" : "pointSet" } : { kind: "hit", numbers: [6, 8] },
-    action: { kind: "press", target: "place", number: 6, pressAmount: 0 },
+    action: { kind: "press", target: "place", number: 6, pressAmountsByNumber: {} },
     note: "",
   };
 }
@@ -1795,6 +1800,164 @@ function BetPointDoEditor({
   );
 }
 
+function PressTimesInput({
+  value,
+  onCommit,
+}: {
+  value?: number;
+  onCommit: (n: number | undefined) => void;
+}) {
+  const [raw, setRaw] = useState(value && value > 0 ? String(value) : "");
+  const [focused, setFocused] = useState(false);
+  const shown = focused ? raw : value && value > 0 ? String(value) : "";
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      placeholder="Every time"
+      aria-label="Press how many times, blank for every time"
+      value={shown}
+      onPointerDown={(e) => e.stopPropagation()}
+      onFocus={() => {
+        setFocused(true);
+        setRaw(value && value > 0 ? String(value) : "");
+      }}
+      onChange={(e) => {
+        const v = e.target.value.replace(/[^0-9]/g, "");
+        setRaw(v);
+        if (v === "") onCommit(undefined);
+        else {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 1) onCommit(n);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (raw === "") onCommit(undefined);
+        else {
+          const n = Number(raw);
+          onCommit(Number.isFinite(n) && n >= 1 ? n : undefined);
+        }
+      }}
+      className="w-full min-w-0 h-11 rounded-lg bg-black/40 border border-gold/20 px-2 text-base"
+    />
+  );
+}
+
+function PressAmountEditor({
+  action,
+  onChange,
+}: {
+  action: StrategyAction;
+  onChange: (action: StrategyAction) => void;
+}) {
+  const boxes = pressAmountBoxes(action);
+  const perNumber = usesPerNumberPress(action);
+  const legacyFull = action.pressAmount == null && action.pressAmountsByNumber == null;
+  const showOther =
+    perNumber && (action.target === "this" || action.target === "all") && !legacyFull;
+
+  function commitTimes(n: number | undefined) {
+    const next = { ...action };
+    if (n && n > 0) next.pressTimes = Math.round(n);
+    else delete next.pressTimes;
+    onChange(next);
+  }
+
+  function commitSingle(n: number | undefined) {
+    const next = { ...action };
+    if (n && n > 0) next.pressAmount = Math.round(n);
+    else if (action.pressAmount == null && action.pressAmountsByNumber == null) delete next.pressAmount;
+    else next.pressAmount = 0;
+    onChange(next);
+  }
+
+  function commitBox(box: Box, n: number | undefined) {
+    const next: StrategyAction = { ...action };
+    const shown = pressAmountBoxes(action);
+    const amounts: Partial<Record<Box, number>> = { ...(action.pressAmountsByNumber ?? {}) };
+    if (action.pressAmountsByNumber == null && action.pressAmount && action.pressAmount > 0) {
+      for (const shownBox of shown) amounts[shownBox] = action.pressAmount;
+    }
+    if (n && n > 0) amounts[box] = Math.round(n);
+    else delete amounts[box];
+    next.pressAmountsByNumber = amounts;
+    if (action.target !== "this" && action.target !== "all") delete next.pressAmount;
+    onChange(prunePressAmounts(next));
+  }
+
+  return (
+    <div className="sb-press-amount">
+      {perNumber ? (
+        <>
+          <p className="sb-step">Press amount by number</p>
+          {boxes.length ? (
+            <div className="sb-press-grid">
+              {boxes.map((box) => (
+                <PairOddsInput
+                  key={`press-${action.target}-${box}`}
+                  label={String(box)}
+                  value={pressAmountForBox(action, box)}
+                  placeholder={legacyFull ? "Full" : "Amount"}
+                  ariaLabel={`Press amount for ${box} in dollars`}
+                  onCommit={(n) => commitBox(box, n)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="sb-hint">Pick at least one number to set a press amount.</p>
+          )}
+          {showOther && (
+            <PairOddsInput
+              label="Other bets"
+              value={action.pressAmount && action.pressAmount > 0 ? action.pressAmount : undefined}
+              placeholder="Amount"
+              ariaLabel="Press amount for Field, Pass, Don't Pass, flat Come and Don't Come, and Hard ways"
+              onCommit={commitSingle}
+            />
+          )}
+          <p className="sb-hint">
+            Each pressed bet uses its own number&apos;s amount, then snaps up to the table unit.
+            {action.target === "this" || action.target === "all"
+              ? " Field, Pass and Don't Pass, flat Come and Don't Come, and Hard ways use Other bets, while Come and Don't Come points use their number's box."
+              : ""}{" "}
+            Leave a saved full press blank to keep pressing by one table unit.
+          </p>
+        </>
+      ) : (
+        <>
+          <PairOddsInput
+            label="Press amount"
+            value={action.pressAmount && action.pressAmount > 0 ? action.pressAmount : undefined}
+            placeholder={action.pressAmount == null ? "Full" : "Amount"}
+            ariaLabel="Press amount in dollars"
+            onCommit={commitSingle}
+          />
+          <p className="sb-hint">
+            Field, Pass, Come, Don&apos;t Pass, Don&apos;t Come, and Hard ways keep one press amount.
+            Adds this many dollars to each targeted bet that is up. Leave a saved full press blank to
+            keep pressing by one table unit.
+          </p>
+        </>
+      )}
+      <label className="sb-press-times">
+        <span className="text-muted">Press how many times</span>
+        <PressTimesInput value={action.pressTimes} onCommit={commitTimes} />
+      </label>
+      <p className="sb-hint">Blank or Every time keeps pressing on every matching hit. A number stops after that many presses.</p>
+      {pressAmountMissing(action) && (
+        <p className="sb-warn" role="alert">
+          {perNumber ? EMPTY_PRESS_NUMBER_WARNING : EMPTY_PRESS_AMOUNT_WARNING}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function TargetedDoEditor({
   action,
   onChange,
@@ -1849,30 +2012,7 @@ function TargetedDoEditor({
         </p>
       )}
       {action.kind === "press" && (
-        <div className="sb-press-amount">
-          <PairOddsInput
-            label="Press amount"
-            value={action.pressAmount && action.pressAmount > 0 ? action.pressAmount : undefined}
-            placeholder={action.pressAmount == null ? "Full" : "Amount"}
-            ariaLabel="Press amount in dollars"
-            onCommit={(n) => {
-              const next = { ...action };
-              if (n && n > 0) next.pressAmount = Math.round(n);
-              else if (action.pressAmount == null) delete next.pressAmount;
-              else next.pressAmount = 0;
-              onChange(next);
-            }}
-          />
-          <p className="sb-hint">
-            Adds this many dollars to each targeted bet that is up. Leave a saved full press blank to
-            keep pressing by one table unit.
-          </p>
-          {pressAmountMissing(action) && (
-            <p className="sb-warn" role="alert">
-              {EMPTY_PRESS_AMOUNT_WARNING}
-            </p>
-          )}
-        </div>
+        <PressAmountEditor action={action} onChange={onChange} />
       )}
     </div>
   );
@@ -2097,7 +2237,7 @@ function RuleRow({
         type="button"
         className="sb-add-do"
         onClick={() =>
-          setActions([...actions, { kind: "press", target: "place", number: 6, pressAmount: 0 }])
+          setActions([...actions, { kind: "press", target: "place", number: 6, pressAmountsByNumber: {} }])
         }
       >
         + Add another Do

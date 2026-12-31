@@ -81,16 +81,16 @@ test("owner total hits-4 press fires once on the 4th counted hit, then resets", 
   assert.equal(third.bets.place[5], 12);
 
   const fourth = play(custom, [4, 5, 6, 8, 9]);
-  assert.equal(fourth.bets.place[5], 15);
+  assert.equal(fourth.bets.place[5], 20);
   assert.equal(fourth.bets.place[6], 18);
   assert.equal(fourth.bets.place[8], 18);
-  assert.equal(fourth.bets.place[9], 15);
+  assert.equal(fourth.bets.place[9], 20);
 
   const fifth = play(custom, [4, 5, 6, 8, 9, 5]);
   assert.equal(fifth.bets.place[6], 18);
 
   const eighth = play(custom, [4, 5, 6, 8, 9, 5, 6, 8, 9]);
-  assert.equal(eighth.bets.place[5], 20);
+  assert.equal(eighth.bets.place[5], 25);
   assert.equal(eighth.bets.place[6], 24);
 });
 

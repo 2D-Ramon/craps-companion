@@ -118,6 +118,26 @@ test("switching Do and tapping Place 5, 6, 8 keeps multi-number targets", () => 
   assert.equal(numberedTargetMissingNumbers(action), true);
 });
 
+test("switching Press from All bets or Number that hit back to Place keeps the earlier numbers", () => {
+  let action: StrategyAction = {
+    kind: "press",
+    target: "place",
+    number: 5,
+    numbers: [5, 6, 8, 9],
+    pressAmountsByNumber: { 5: 5, 6: 6, 8: 6, 9: 5 },
+  };
+  action = setActionTarget(action, "all");
+  assert.equal(action.target, "all");
+  assert.deepEqual(action.numbers, [5, 6, 8, 9]);
+  action = setActionTarget(action, "place");
+  assert.equal(action.target, "place");
+  assert.deepEqual(action.numbers, [5, 6, 8, 9]);
+  assert.equal(action.pressAmountsByNumber?.[6], 6);
+  action = setActionTarget(action, "this");
+  action = setActionTarget(action, "buy");
+  assert.deepEqual(action.numbers, [5, 6, 8, 9]);
+});
+
 test("ruleLine and migrateCustom keep mixed multi-bet putUp", () => {
   const action: StrategyAction = {
     kind: "putUp",

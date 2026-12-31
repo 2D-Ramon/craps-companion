@@ -35,6 +35,11 @@ export type SessionHitCounts = Partial<Record<Box, number>> & {
    * Missing or false means the active step may evaluate on this roll.
    */
   stepWait?: boolean;
+  /**
+   * How many times each limited Press action has already fired.
+   * Keys are `${ruleId}#${actionIndex}`. Cleared on seven-out and Step 1.
+   */
+  pressCounts?: Record<string, number>;
 };
 
 export type GoalKind = "dollars" | "percent" | "units" | "minutes";
@@ -223,8 +228,20 @@ export type StrategyAction = {
    * Dollars to add to each targeted bet on a Press.
    * Missing keeps the older full press, which adds one table unit.
    * 0 means a new Press whose amount is still blank.
+   * A numbered Press uses `pressAmountsByNumber` instead.
    */
   pressAmount?: number;
+  /**
+   * Dollars to add on a Press, by box number.
+   * Each pressed numbered bet uses its own number's amount.
+   * Missing keeps `pressAmount`, or the older full press when that is also missing.
+   */
+  pressAmountsByNumber?: Partial<Record<Box, number>>;
+  /**
+   * How many times this Press may fire before it stops.
+   * Missing, blank, or "every time" keeps pressing on every matching hit.
+   */
+  pressTimes?: number;
   /**
    * Extra Put up bets on the same rule. Missing keeps the single-bet
    * `target` / `number` / `numbers` / `dollars` shape used by saved strategies

@@ -54,6 +54,8 @@ Keep the bet type. A buy press targets buy, a lay press targets lay, a field pre
 action.number and action.numbers: the boxes, when the target is place, buy, lay, hard, or come.
 action.dollars: exact put-up wager when they name one. Blank means table min. Only set dollars on putUp.
 action.pressAmount: dollars to add on a Press. "press $5", "press by $5", and "press $6 on 6 and 8" set pressAmount 5 or 6. "press" with no amount leaves pressAmount out, which means the full press. "press to $30" is not a pressAmount.
+action.pressAmountsByNumber: per-number Press dollars with keys 4, 5, 6, 8, 9, 10. "press $6 on 6 and 8 and $5 on 5 and 9" is pressAmountsByNumber {"5":5,"6":6,"8":6,"9":5}. Pair names such as 6/8 or 6 and 8 fill both numbers of that pair. "press $6 on 6 and 8 and on 5 and 9" carries $6 onto 5 and 9 and keeps every named number. Use pressAmountsByNumber when the amounts differ by number. A single shared amount stays on pressAmount, and every named number still stays on the Press. "press the number that hit" is target this. "press all bets" is target all. A Press followed by another Do keeps both Dos.
+action.pressTimes: how many times a Press may fire. "press 2 times", "press twice", and "press two times" set pressTimes 2. "press" with no count leaves pressTimes out, which means every matching hit. "after two hits" is hitsCount, not pressTimes.
 A rule can have more than one Do. "If 6 hits, press $5 and take down 8" is one hit-6 rule with actions Press Place 6 $5, then Take down Place 8. Never drop the second Do.
 "If 6 hits, press 8" presses Place 8. "If 9 hits, take down 8" takes down Place 8. "press $5 and take down the come bet", "the field", or "hard 6" presses that named bet and then takes that same named bet down. "take down odds", "take the odds down", or "remove odds" is a pointOdds Set $0 take-down, never a Place bet. Keep every recognized Do in order. Put only an unrecognized fragment such as "collect", "take odds", or "take down the come odds" in unparsed, whatever order the fragments appear. "take down the come odds" is not a Come take-down.
 pointOdds: "odds on the point" or "odds behind the point". amountsByPair uses keys "4/10", "5/9", and "6/8". "put $30 odds on 4 and 10 and $15 on 5 and 9 behind the point" is pointOdds with amountsByPair {"4/10":30,"5/9":15} and no come-out Pass bet. Pair names may be "4 and 10", "4/10", "4-10", or "6 and 8", in any order. A single dollar amount with no pairs fills all three pairs. "lay $40 odds on 4 and 10 and $30 on 6 and 8 behind the point" and "When the point is set, lay $40 odds on 4 and 10 and $30 on 6 and 8" are Don't Pass pointOdds. "Don't pass $10 with lay odds $40 on 4 and 10 and $24 on 6 and 8" is a Don't Pass line bet with oddsByPoint, not a rule. Lay odds or odds become pointOdds only with "behind the point", "on the point", or a point When such as "when the point is set". A hit trigger such as "If 6 hits" is not a point When. Bare "lay $40 odds on 4 and 10 and $30 on 6 and 8" is Lay 4 $40, Lay 10 $40, Lay 6 $30, and Lay 8 $30, never a Pass bet. "Lay odds $20 on 4" is Lay 4 $20. "If 6 hits, lay $40 odds on 4" is Lay 4 and Lay 6. lineSide is pass or dontPass. oddsAdjust is set or add. Missing oddsAdjust means set to. A missing pair does nothing on those points. In set mode, 0 takes the odds down on that pair and leaves the line bet up. Keep an explicit 0; do not drop it. Add mode does not use 0. "remove odds on the point", "take the odds down on the point", "take my odds down behind the point", "take down odds behind the point", "Remove don't pass odds on the point", and "take lay odds down behind the point" are set-mode pointOdds with amountsByPair {"4/10":0,"5/9":0,"6/8":0}. Determiners may be my, the, our, all, all my, or none. Don't Pass or lay in the take-down phrase means lineSide dontPass. If the take-down clause does not name a side, use the strategy's line bet: Don't Pass when that is the line, otherwise Pass. "Don't pass $10 with lay odds. Remove odds on the point" is a Don't Pass line bet plus a Don't Pass take-down rule. "take odds down" becomes that take-down only with a point When. Never turn these pair numbers into Place, Buy, or Lay bets, and never add a Pass bet unless they also said pass line.
@@ -132,6 +134,8 @@ function withFallbackRules(ai: StrategyRule[], local: StrategyRule[]): StrategyR
         pointBetKind: rule.action.pointBetKind ?? match.action.pointBetKind,
         oddsAdjust: rule.action.oddsAdjust ?? match.action.oddsAdjust,
         pressAmount: rule.action.pressAmount ?? match.action.pressAmount,
+        pressAmountsByNumber: rule.action.pressAmountsByNumber ?? match.action.pressAmountsByNumber,
+        pressTimes: rule.action.pressTimes ?? match.action.pressTimes,
       },
     };
     const aiActions = rule.actions?.length ? rule.actions : [rule.action];
@@ -182,6 +186,16 @@ function hydrateAction(raw: unknown): StrategyRule["action"] {
       action.pressAmount != null &&
       Number(action.pressAmount) > 0
         ? Math.round(Number(action.pressAmount))
+        : undefined,
+    pressAmountsByNumber:
+      (action.kind as StrategyRule["action"]["kind"]) === "press" && action.pressAmountsByNumber != null
+        ? (action.pressAmountsByNumber as StrategyRule["action"]["pressAmountsByNumber"])
+        : undefined,
+    pressTimes:
+      (action.kind as StrategyRule["action"]["kind"]) === "press" &&
+      action.pressTimes != null &&
+      Number(action.pressTimes) > 0
+        ? Math.round(Number(action.pressTimes))
         : undefined,
   });
 }
