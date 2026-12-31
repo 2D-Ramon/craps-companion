@@ -172,15 +172,34 @@ function boxesIn(t: string): Box[] {
 const PRESS_TIMES_SRC =
   "(?:once|twice|thrice|(?:one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+times)";
 
+const NEXT_DO_VERB =
+  "(?:power\\s*press|press|increase|regress|decrease|take(?:\\s+\\w+){0,4}(?:\\s+(?:down|off))?|pull|put\\s+up|reset|place|buy|lay|set\\s+odds|odds\\s+on\\s+the\\s+point|remove(?:\\s+\\w+){0,3}\\s+odds)";
+
+/** Text of one Press Do, stopping before the next Do verb. */
+function pressClauseText(tagged: string): string {
+  const start = tagged.search(/\b(?:press|increase)\b/i);
+  if (start < 0) return "";
+  const rest = tagged.slice(start);
+  const next = rest.slice(1).search(new RegExp(`\\b(?:and|,)\\s+(?=${NEXT_DO_VERB}\\b)`, "i"));
+  return (next >= 0 ? rest.slice(0, next + 1) : rest).trim();
+}
+
+function replacePressClause(tagged: string, nextClause: string): string {
+  const start = tagged.search(/\b(?:press|increase)\b/i);
+  if (start < 0) return tagged;
+  const clause = pressClauseText(tagged);
+  return `${tagged.slice(0, start)}${nextClause}${tagged.slice(start + clause.length)}`.replace(/\s+/g, " ").trim();
+}
+
 /** "press twice" / "press 2 times" is a Press limit, not a hitsCount trigger. */
 function stripPressTimes(t: string): string {
-  return t
-    .replace(
-      new RegExp(`\\b(?:press|increase)\\b[\\s\\S]*?\\b${PRESS_TIMES_SRC}\\b`, "gi"),
-      " press ",
-    )
+  const clause = pressClauseText(t);
+  if (!clause) return t;
+  const stripped = clause
+    .replace(new RegExp(`\\b${PRESS_TIMES_SRC}\\b`, "gi"), " ")
     .replace(/\s+/g, " ")
     .trim();
+  return replacePressClause(t, stripped || "press");
 }
 
 function pressTimesIn(tagged: string): number | undefined {
@@ -199,7 +218,8 @@ function pressTimesIn(tagged: string): number | undefined {
     nine: 9,
     ten: 10,
   };
-  const m = tagged.match(
+  const clause = pressClauseText(tagged) || tagged;
+  const m = clause.match(
     new RegExp(`\\b(?:press|increase)\\b[\\s\\S]*?\\b(?:(once|twice|thrice)|(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+times)\\b`, "i"),
   );
   if (!m) return undefined;
@@ -226,36 +246,65 @@ function rememberPressNumber(
   for (const box of boxes) found[box] = Math.round(amount);
 }
 
+type PressNumberParse = {
+  amounts?: Partial<Record<Box, number>>;
+  numbers: Box[];
+  amount?: number;
+  leftover?: string;
+};
+
 /**
- * Per-number Press amounts. "press $6 on 6 and 8 and $5 on 5 and 9" fills 6/8 and 5/9.
- * A single amount stays on pressAmount so older phrases keep their current parse.
+ * Per-number Press amounts. Carry the last stated amount onto later "and on 5 and 9".
+ * Mixed amounts stay on pressAmountsByNumber. One shared amount can stay on pressAmount
+ * as long as every named number is kept.
  */
-function pressNumberAmountsIn(tagged: string): Partial<Record<Box, number>> | undefined {
-  if (!/\b(?:press|increase)\b/.test(tagged)) return undefined;
+function pressNumberParse(tagged: string): PressNumberParse {
+  const clause = pressClauseText(tagged);
+  if (!clause) return { numbers: [] };
   const found: Partial<Record<Box, number>> = {};
+  const named: Box[] = [];
   const num = `(?:${NUM_SRC})`;
-  const pairRe = new RegExp(
-    `«(\\d+)»\\s*(?:on|for)\\s*(?:the\\s+)?(${num})\\s*(?:and|/|-)\\s*(${num})\\b`,
+  const tokenRe = new RegExp(
+    `(?:«(\\d+)»\\s*)?(?:(?:on|for)\\s*(?:the\\s+)?)?(${num})(?:\\s*(?:and|/|-)\\s*(${num}))?`,
     "gi",
   );
+  let lastAmount: number | undefined;
+  let sawOn = false;
   let m: RegExpExecArray | null;
-  while ((m = pairRe.exec(tagged))) {
+  const work = clause.replace(/^\s*(?:press|increase)\b/i, " ");
+  while ((m = tokenRe.exec(work))) {
+    const rawAmt = m[1] != null ? Number(m[1]) : undefined;
     const a = toNum(m[2] ?? "");
-    const b = toNum(m[3] ?? "");
-    if (a == null || b == null) continue;
-    const boxes = pairBoxes(a, b);
-    rememberPressNumber(found, boxes.length ? boxes : uniqBox([a, b].filter(isBox)), Number(m[1]));
-  }
-  const oneRe = new RegExp(`«(\\d+)»\\s*(?:on|for)\\s*(?:the\\s+)?(${num})\\b(?!\\s*(?:and|/|-))`, "gi");
-  while ((m = oneRe.exec(tagged))) {
-    const n = toNum(m[2] ?? "");
-    if (n != null && isBox(n)) rememberPressNumber(found, [n], Number(m[1]));
+    const b = m[3] != null ? toNum(m[3]) : null;
+    const onPhrase = /\b(?:on|for)\b/i.test(m[0]);
+    if (!onPhrase && rawAmt == null) continue;
+    if (rawAmt && rawAmt > 0) lastAmount = rawAmt;
+    if (a == null) continue;
+    const boxes =
+      b != null
+        ? pairBoxes(a, b).length
+          ? pairBoxes(a, b)
+          : uniqBox([a, b].filter(isBox))
+        : isBox(a)
+          ? [a]
+          : [];
+    if (!boxes.length) continue;
+    if (/\b(?:on|for)\b/i.test(m[0]) || rawAmt != null) sawOn = true;
+    if (!sawOn && rawAmt == null) continue;
+    if (lastAmount == null) {
+      return { numbers: [], leftover: clause };
+    }
+    for (const box of boxes) {
+      if (!named.includes(box)) named.push(box);
+      rememberPressNumber(found, [box], lastAmount);
+    }
   }
   const clean = cleanPressAmountsByNumber(found);
-  if (!clean || !Object.keys(clean).length) return undefined;
-  const amounts = [...new Set(Object.values(clean))];
-  if (amounts.length < 2) return undefined;
-  return clean;
+  const numbers = BOXES.filter((n) => named.includes(n));
+  if (!clean || !numbers.length) return { numbers: [] };
+  const amounts = [...new Set(numbers.map((n) => clean[n]).filter((n): n is number => Boolean(n)))];
+  if (amounts.length > 1) return { amounts: clean, numbers, amount: amounts[0] };
+  return { numbers, amount: amounts[0] };
 }
 
 function hitCount(t: string): number {
@@ -319,14 +368,15 @@ function stripAllPressAmounts(tagged: string): string {
     if (next === text) break;
     text = next;
   }
-  const pressAt = text.search(/\b(?:press|increase)\b/i);
-  if (pressAt >= 0) {
+  const clause = pressClauseText(text);
+  if (clause) {
     const num = `(?:${NUM_SRC})`;
-    const head = text.slice(0, pressAt);
-    const tail = text
-      .slice(pressAt)
-      .replace(new RegExp(`«\\d+»\\s*(?:on|for)\\s*(?:the\\s+)?${num}(?:\\s*(?:and|/|-)\\s*${num})?`, "gi"), " ");
-    text = `${head}${tail}`.replace(/\s+/g, " ").trim();
+    const stripped = clause
+      .replace(new RegExp(`«\\d+»\\s*(?:on|for)\\s*(?:the\\s+)?${num}(?:\\s*(?:and|/|-)\\s*${num})?`, "gi"), " ")
+      .replace(new RegExp(`\\b(?:and\\s+)?(?:on|for)\\s*(?:the\\s+)?${num}(?:\\s*(?:and|/|-)\\s*${num})?`, "gi"), " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    text = replacePressClause(text, stripped || "press");
   }
   return stripPressTimes(text);
 }
@@ -815,6 +865,8 @@ function buildTarget(
       return finishTarget("hard", named.length ? named : whenBoxes);
     }
   }
+  if (/\b(?:the\s+)?number that hit\b/.test(spoken)) return { target: "this" };
+  if (/\ball bets\b/.test(spoken)) return { target: "all" };
   if (/\bfield\b/.test(spoken)) return { target: "field" };
   if (/\b(?:don't|dont)\s+come\b/.test(spoken)) return finishTarget("dc", actionBoxes);
   if (/\b(?:don't|dont)\b/.test(spoken) && /\bpass\b/.test(spoken)) return { target: "dont" };
@@ -1465,17 +1517,28 @@ export function parseStrategyText(raw: string): ParsedStrategy {
               doTarget.target = "this";
             }
             const dollars = doAct === "putUp" ? putUpDollarsIn(clause) ?? putUpDollarsIn(spoken) : undefined;
-            const pressAmountsByNumber =
-              doAct === "press" ? pressNumberAmountsIn(clause) ?? pressNumberAmountsIn(tagged) : undefined;
+            const pressParsed =
+              doAct === "press"
+                ? pressNumberParse(clause).numbers.length
+                  ? pressNumberParse(clause)
+                  : pressNumberParse(tagged)
+                : { numbers: [] as Box[] };
+            if (pressParsed.leftover) dropped.push(pressParsed.leftover);
+            const pressAmountsByNumber = doAct === "press" ? pressParsed.amounts : undefined;
             const pressAmount =
               doAct === "press" && !pressAmountsByNumber
-                ? pressAmountIn(clause) ?? pressAmountIn(tagged)
+                ? pressParsed.amount ?? pressAmountIn(clause) ?? pressAmountIn(tagged)
                 : undefined;
             const pressTimes = doAct === "press" ? pressTimesIn(clause) ?? pressTimesIn(tagged) : undefined;
-            if (pressAmountsByNumber) {
+            if (pressParsed.numbers.length) {
+              if (doTarget.target !== "this" && doTarget.target !== "all") {
+                doTarget.number = pressParsed.numbers[0];
+                if (pressParsed.numbers.length > 1) doTarget.numbers = pressParsed.numbers;
+                else delete doTarget.numbers;
+              }
+            } else if (pressAmountsByNumber) {
               const named = BOXES.filter((n) => pressAmountsByNumber[n] && pressAmountsByNumber[n]! > 0);
-              if (named.length) {
-                doTarget.target = doTarget.target === "this" || doTarget.target === "all" ? "place" : doTarget.target;
+              if (named.length && doTarget.target !== "this" && doTarget.target !== "all") {
                 doTarget.number = named[0];
                 if (named.length > 1) doTarget.numbers = named;
                 else delete doTarget.numbers;

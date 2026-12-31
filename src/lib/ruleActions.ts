@@ -675,7 +675,7 @@ export function setActionTarget(
       delete next.number;
       delete next.numbers;
     }
-  } else {
+  } else if (!(action.kind === "press" && (target === "this" || target === "all"))) {
     delete next.number;
     delete next.numbers;
   }

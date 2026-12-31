@@ -1916,14 +1916,14 @@ function PressAmountEditor({
               label="Other bets"
               value={action.pressAmount && action.pressAmount > 0 ? action.pressAmount : undefined}
               placeholder="Amount"
-              ariaLabel="Press amount for Field, Pass, Come, and other bets that are not a box number"
+              ariaLabel="Press amount for Field, Pass, Don't Pass, flat Come and Don't Come, and Hard ways"
               onCommit={commitSingle}
             />
           )}
           <p className="sb-hint">
             Each pressed bet uses its own number&apos;s amount, then snaps up to the table unit.
             {action.target === "this" || action.target === "all"
-              ? " Other bets such as Field, Pass, Come, and Hard ways use the Other bets amount."
+              ? " Field, Pass and Don't Pass, flat Come and Don't Come, and Hard ways use Other bets, while Come and Don't Come points use their number's box."
               : ""}{" "}
             Leave a saved full press blank to keep pressing by one table unit.
           </p>

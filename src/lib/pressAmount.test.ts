@@ -70,6 +70,7 @@ test("Press $5 adds $5 to Place 5/9 and snaps Place 6/8 to a $6 multiple", () =>
   assert.equal(snapPressedTotal({ target: "place", box: 6 }, 12, 17, table), 18);
   assert.equal(snapPressedTotal({ target: "place", box: 8 }, 12, 17, table), 18);
   assert.equal(snapPressedTotal({ target: "place", box: 6 }, 12, 18, table), 18);
+  assert.equal(snapPressedTotal({ target: "place", box: 5 }, 15, 22, table), 25);
 
   const custom = plan({
     id: "custom-press-amount-place",
@@ -750,4 +751,191 @@ test("parser maps mixed per-number Press amounts and a times limit", () => {
   const leftover = parseStrategyText("If 6 hits, press $6 on 6 and 8 and $5 on 5 and 9 and collect");
   assert.deepEqual(leftover.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 5 });
   assert.ok(leftover.unparsed.some((bit) => /collect/i.test(bit)));
+});
+
+function parsedActions(text: string) {
+  const parsed = parseStrategyText(text);
+  const rule = parsed.rules[0];
+  return { parsed, actions: rule ? (rule.actions ?? [rule.action]) : [] };
+}
+
+test("a Press followed by another Do keeps the later Do and its dollars", () => {
+  const put = parsedActions("Place 6 and 8. If 6 hits, press $5 and put up $12 on 9");
+  assert.equal(put.actions[0]?.kind, "press");
+  assert.equal(put.actions[0]?.number, 6);
+  assert.equal(put.actions[0]?.pressAmount, 5);
+  assert.equal(put.actions[1]?.kind, "putUp");
+  assert.equal(put.actions[1]?.number, 9);
+  assert.equal(put.actions[1]?.dollars, 12);
+  assert.ok(put.parsed.point.some((b) => b.kind === "place" && b.number === 9));
+  assert.deepEqual(put.parsed.unparsed, []);
+
+  const downPut = parsedActions("Place 6 and 8. If 6 hits, press $5 and take down 8 and put up $10 on 5");
+  assert.equal(downPut.actions[1]?.kind, "takeDown");
+  assert.equal(downPut.actions[1]?.number, 8);
+  assert.equal(downPut.actions[2]?.kind, "putUp");
+  assert.equal(downPut.actions[2]?.number, 5);
+  assert.equal(downPut.actions[2]?.dollars, 10);
+  assert.deepEqual(downPut.parsed.unparsed, []);
+
+  const putDown = parsedActions("Place 6 and 8. If 6 hits, press $5 and put up $12 on 9 and take down 8");
+  assert.equal(putDown.actions[1]?.kind, "putUp");
+  assert.equal(putDown.actions[1]?.number, 9);
+  assert.equal(putDown.actions[1]?.dollars, 12);
+  assert.equal(putDown.actions[2]?.kind, "takeDown");
+  assert.equal(putDown.actions[2]?.number, 8);
+  assert.deepEqual(putDown.parsed.unparsed, []);
+
+  const onSix = parsedActions("Place 6 and 8. If 6 hits, press $5 on 6 and put up $12 on 9");
+  assert.equal(onSix.actions[0]?.pressAmount, 5);
+  assert.equal(onSix.actions[1]?.number, 9);
+  assert.equal(onSix.actions[1]?.dollars, 12);
+  assert.deepEqual(onSix.parsed.unparsed, []);
+
+  const twice = parsedActions("Place 6 and 8. If 6 hits, press $5 twice and put up $12 on 9");
+  assert.equal(twice.actions[0]?.pressAmount, 5);
+  assert.equal(twice.actions[0]?.pressTimes, 2);
+  assert.equal(twice.actions[1]?.kind, "putUp");
+  assert.equal(twice.actions[1]?.number, 9);
+  assert.equal(twice.actions[1]?.dollars, 12);
+  assert.equal(twice.actions[1]?.pressTimes, undefined);
+  assert.deepEqual(twice.parsed.unparsed, []);
+
+  const bare = parsedActions("Place 6 and 8. If 6 hits, press and put up $12 on 9");
+  assert.equal(bare.actions[0]?.kind, "press");
+  assert.equal(bare.actions[0]?.pressAmount, undefined);
+  assert.equal(bare.actions[1]?.kind, "putUp");
+  assert.equal(bare.actions[1]?.dollars, 12);
+  assert.deepEqual(bare.parsed.unparsed, []);
+
+  const mixedDown = parsedActions("Place 6 and 8. If 6 hits, press $6 on 6 and $5 on 9 and take down 8");
+  assert.deepEqual(mixedDown.actions[0]?.pressAmountsByNumber, { 6: 6, 9: 5 });
+  assert.deepEqual(mixedDown.actions[0]?.numbers, [6, 9]);
+  assert.ok(mixedDown.parsed.point.some((b) => b.kind === "place" && b.number === 9));
+  assert.equal(mixedDown.actions[1]?.kind, "takeDown");
+  assert.equal(mixedDown.actions[1]?.number, 8);
+  assert.deepEqual(mixedDown.parsed.unparsed, []);
+
+  const putFirst = parsedActions("Place 6 and 8. If 6 hits, put up $12 on 9 and press $5");
+  assert.equal(putFirst.actions[0]?.kind, "putUp");
+  assert.equal(putFirst.actions[0]?.dollars, 12);
+  assert.equal(putFirst.actions[1]?.pressAmount, 5);
+  assert.deepEqual(putFirst.parsed.unparsed, []);
+
+  const thenPut = parsedActions("Place 6 and 8. If 6 hits, press $5, then put up $12 on 9");
+  assert.equal(thenPut.actions[0]?.pressAmount, 5);
+  assert.deepEqual(thenPut.parsed.unparsed, ["put up 9"]);
+});
+
+test("parser keeps every named Press number and carries the last amount forward", () => {
+  const carry = parseStrategyText("Place 5, 6, 8 and 9. If 6 hits, press $6 on 6 and 8 and on 5 and 9, 2 times");
+  assert.deepEqual(carry.rules[0]?.action.numbers, [5, 6, 8, 9]);
+  assert.equal(carry.rules[0]?.action.pressAmount, 6);
+  assert.equal(carry.rules[0]?.action.pressTimes, 2);
+  assert.equal(carry.unparsed.length, 0);
+
+  const same = parseStrategyText("Place 5, 6, 8 and 9. If 6 hits, press $6 on 6 and 8 and $6 on 5 and 9");
+  assert.deepEqual(same.rules[0]?.action.numbers, [5, 6, 8, 9]);
+  assert.equal(same.rules[0]?.action.pressAmount, 6);
+  assert.equal(same.unparsed.length, 0);
+
+  const mixed = parseStrategyText("Place 5, 6, 8 and 9. If 6 hits, press $6 on 6 and 8 and $5 on 5 and $6 on 9");
+  assert.deepEqual(mixed.rules[0]?.action.pressAmountsByNumber, { 5: 5, 6: 6, 8: 6, 9: 6 });
+  assert.equal(mixed.unparsed.length, 0);
+
+  const hit = parseStrategyText("If 6 hits, press the number that hit $6 on 6 and $5 on 9");
+  assert.equal(hit.rules[0]?.action.target, "this");
+  assert.deepEqual(hit.rules[0]?.action.pressAmountsByNumber, { 6: 6, 9: 5 });
+  assert.equal(hit.unparsed.length, 0);
+
+  const all = parseStrategyText("If 6 hits, press all bets $6 on 6 and $5 on 9");
+  assert.equal(all.rules[0]?.action.target, "all");
+  assert.deepEqual(all.rules[0]?.action.pressAmountsByNumber, { 6: 6, 9: 5 });
+  assert.equal(all.unparsed.length, 0);
+});
+
+test("All bets hard ways use Other bets, while Come and Don't Come points use their number box", () => {
+  const custom = plan({
+    id: "custom-press-other-hard",
+    name: "Press other hard",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [
+      bet({ kind: "place", phase: "point", number: 5, dollars: 10 }),
+      bet({ kind: "place", phase: "point", number: 6, dollars: 12 }),
+      bet({ kind: "place", phase: "point", number: 9, dollars: 10 }),
+      bet({ kind: "hard", phase: "point", number: 4, dollars: 10 }),
+      bet({ kind: "hard", phase: "point", number: 6, dollars: 10 }),
+      bet({ kind: "hard", phase: "point", number: 10, dollars: 10 }),
+    ],
+    rules: [
+      {
+        id: "press-all",
+        step: 3,
+        when: { kind: "hit", numbers: [9] },
+        action: {
+          kind: "press",
+          target: "all",
+          pressAmountsByNumber: { 5: 5, 6: 6, 8: 6, 9: 5 },
+          pressAmount: 3,
+        },
+        note: "",
+      },
+    ],
+  });
+  const after = play(custom, [roll(5), roll(9)]);
+  assert.equal(after.bets.place[5], 15);
+  assert.equal(after.bets.place[9], 15);
+  assert.equal(after.bets.hard?.[4], 13);
+  assert.equal(after.bets.hard?.[6], 13);
+  assert.equal(after.bets.hard?.[10], 13);
+  assert.equal(after.bets.pass, 13);
+});
+
+test("a Press that raises nothing does not use up a time", () => {
+  const custom = plan({
+    id: "custom-press-noop-time",
+    name: "Press noop time",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [],
+    rules: [
+      {
+        id: "press-missing",
+        step: 3,
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "press", target: "place", number: 6, pressAmount: 6, pressTimes: 1 },
+        note: "",
+      },
+      {
+        id: "put-later",
+        step: 4,
+        when: { kind: "hit", numbers: [6] },
+        action: { kind: "putUp", target: "place", number: 6, dollars: 12 },
+        note: "",
+      },
+    ],
+  });
+  const missed = play(custom, [roll(5), roll(6)]);
+  assert.equal(missed.bets.place[6] ?? 0, 0);
+  assert.equal(missed.hits.pressCounts?.["press-missing#0"], undefined);
+  assert.equal(missed.hits.activeStep, 4);
+});
+
+test("Place 5 $15 plus $7 snaps up to $25", () => {
+  assert.equal(snapPressedTotal({ target: "place", box: 5 }, 15, 22, table), 25);
+  const custom = plan({
+    id: "custom-press-ceil",
+    name: "Press ceil",
+    comeout: [bet({ kind: "pass", phase: "comeout", dollars: 10 })],
+    point: [bet({ kind: "place", phase: "point", number: 5, dollars: 15 })],
+    rules: [
+      {
+        id: "press-7",
+        when: { kind: "hit", numbers: [5] },
+        action: { kind: "press", target: "place", number: 5, pressAmount: 7 },
+        note: "",
+      },
+    ],
+  });
+  const pressed = play(custom, [roll(4), roll(5)]);
+  assert.equal(pressed.bets.place[5], 25);
 });
